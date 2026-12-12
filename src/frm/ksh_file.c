@@ -454,6 +454,21 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
             break;
         }
 
+        wputs("\nfile crt {name/path} {size(B)} {auth}\n"
+              "file del {name/path}\n"
+              "file info {name/path}\n"
+              "file mv {src dir name/path} {name/path} {dst dir name/path}\n"
+              "file chg {name/path} {auth}\n"
+              "file dcrt {name/path} {auth}\n"
+              "file dir_del {name/path}\n"
+              "file dir_info {name/path}\n"
+              "file dmv {name/path} {dst dir name/path}\n"
+              "file dchg {name/path} {auth}\n");
+        wputs("file scp in {dir name/path}\n"
+              "file scp out\n"
+              "file dsync\n"
+              "file dumut\n"
+              "file help\n\n");
         break;
 
     default:

@@ -295,6 +295,10 @@ uint8_t proc_split(char **args)
             break;
         }
 
+        wputs("\nproc crt {entry}\n"
+              "proc del {entry}\n"
+              "proc info {entry}\n"
+              "proc help\n\n");
         break;
 
     default:

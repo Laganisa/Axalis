@@ -1,8 +1,8 @@
-# axKernel
+# Axalis
 
 laganisa가 kernel을 공부하기 위해 만드는
 
-실험용 및 공부용 toyKERNEL
+공부 목적 toyKERNEL
 
 ## 개요
 
@@ -60,27 +60,23 @@ README.md
 reference.md
 ```
 
-## 실행법
-
 ## 현재 구현되어 있는 기능
 
-- 메모리 할당 및 메모리 관리자
-- 프로세스 및 프로세스 관리자
-- 파일 읽고 쓰기 및 파일 관리자
-- 커널과 커널 프로세스 간 시스템 콜
+- 부팅 및 예외 처리
+- 메모리 할당과 메모리 관리자
+- 프로세스 관리자와 문맥 전환
+- 커널과 프로세스 사이의 시스템 콜
+- 파일 관리자와 디스크 파일시스템
+- VirtIO 장치와 그래픽 출력
+- 기본 L2 네트워크 기능
+- 커널 쉘 ksh와 커널 편집기 kedt
 
 ## 자세한 정보
 
-패치 노트
+Shell 명령어 목록
+[shell cmd](./Shell_cmds.txt)
 
-[patch note](./assets/PatchNote.txt)
+## 빌드
 
-더 많은 정보
-
-[DETAIL](./assets/DETAIL.md)
-
-## 추후에 구현하거나 수정할 점
-
-구현 및 수정할 점
-
-[TODO](./assets/next.md)
+`make`를 실행하면 커널 이미지를 빌드한다.
+빌드에는 AArch64용 GCC 툴체인이 필요하다.

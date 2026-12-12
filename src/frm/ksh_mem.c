@@ -159,6 +159,7 @@ uint8_t mem_split(char **args)
             break;
         }
 
+        wputs("\nmem addr {address}\nmem help\n\n");
         break;
 
     default:
