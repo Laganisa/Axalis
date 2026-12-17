@@ -47,7 +47,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
     switch (hash_check)
     {
     // 파일 생성 명령
-    case 0xF5A2F5190CAEA09C:
+    case SHELL_CRT_HASH:
 
         // 예외 처리
         // 생성파일의 크기가 너무 작거나 클때
@@ -76,7 +76,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
         break;
 
     // 파일 삭제
-    case 0xCA9A2418F461F5CA:
+    case SHELL_DEL_HASH:
 
         if (prefix_targs[2] != 0)
         {
@@ -90,7 +90,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
         break;
 
     // 파일 정보
-    case 0xf5d6a8c57ab94f05:
+    case SHELL_INFO_HASH:
 
         if (prefix_targs[2] != 0)
         {
@@ -147,7 +147,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
         fm_dir_in(fm_record, now_dir_fcb, now_fcb->fid);
         break;
     // 파일 권한 수정
-    case 0xF5FAF8190CF91B8B:
+    case SHELL_CHG_HASH:
 
         if ((prefix_targs[2] != 0) || (targs[2] > 512))
         {
@@ -200,7 +200,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
     case 0xB0DD41674955CBF4:
         if (prefix_targs[2] != 0)
         {
-            kshputs_error("Syntax : file dir_del {name/path}\n");
+            kshputs_error("Syntax : file ddel {name/path}\n");
             ret = ARGS_ERR;
             break;
         }
@@ -213,7 +213,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
 
         if (prefix_targs[2] != 0)
         {
-            kshputs_error("Syntax : file dir_info {name/path}\n");
+            kshputs_error("Syntax : file dinfo {name/path}\n");
             ret = ARGS_ERR;
             break;
         }
@@ -446,7 +446,7 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth)
         break;
 
     // 도움
-    case 0x0A9918CC5FA26ABA:
+    case SHELL_HELP_HASH:
         if (targs[3] != 0)
         {
             kshputs_error("Syntax : file help\n");

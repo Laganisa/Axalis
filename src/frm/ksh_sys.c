@@ -66,6 +66,37 @@ uint8_t sys_split(char **args)
         }
         reboot();
         break;
+
+    case 0x08AD0E07B553AFDB:
+        if (prefix_targs[2] != 0)
+        {
+            kshputs_error("Syntax : sys l2 {cmd}\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        {
+            switch (fnv1a_hash_64(args[1]))
+            {
+            // rx
+            case SHELL_RX_HASH:
+
+                break;
+                // tx
+            case SHELL_TX_HASH:
+
+                break;
+            // info
+            case SHELL_INFO_HASH:
+
+                break;
+            default:
+                break;
+            }
+        }
+
+        break;
+
     // 에디터 연결
     case 0xC2CE0F18F0367E08:
         if (prefix_targs[2] != 0)
@@ -140,7 +171,7 @@ uint8_t sys_split(char **args)
         break;
 
     // 도움
-    case 0x0A9918CC5FA26ABA:
+    case SHELL_HELP_HASH:
         if (targs[3] != 0)
         {
             kshputs_error("Syntax : sys help\n");

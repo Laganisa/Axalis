@@ -17,6 +17,21 @@ enum shell_ret
     ARGS_ERR,
 };
 
+enum shell_hash_val
+{
+    SHELL_CRT_HASH = 0xF5A2F5190CAEA09C,
+    SHELL_DEL_HASH = 0xCA9A2418F461F5CA,
+    SHELL_INFO_HASH = 0xF5D6A8C57AB94F05,
+    SHELL_HELP_HASH = 0x0A9918CC5FA26ABA,
+    SHELL_CHG_HASH = 0xF5FAF8190CF91B8B,
+
+    /*네트워크*/
+    SHELL_RX_HASH = 0x08DC4C07B57B89F7,
+    SHELL_TX_HASH = 0x08C84807B56ADA21,
+
+    /*특수 명령*/
+};
+
 uint16_t kshputs_error(const char *s);
 void fput_uint(uint64_t n);
 

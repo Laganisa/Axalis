@@ -74,7 +74,7 @@ reference.md
 ## 자세한 정보
 
 Shell 명령어 목록
-[shell cmd](./Shell_cmds.txt)
+[shell cmd](./Shell_cmds.md)
 
 ## 빌드
 

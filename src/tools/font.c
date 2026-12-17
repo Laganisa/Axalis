@@ -4,6 +4,12 @@
 #include "global/_io.h"
 #include "manage/_gm.h"
 
+#pragma region logo
+
+uint8_t logo_sgn = {};
+
+#pragma endregion
+
 #pragma region ascii
 
 const uint8_t font_MISS[8] = {

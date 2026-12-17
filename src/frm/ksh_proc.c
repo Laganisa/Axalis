@@ -37,7 +37,7 @@ uint8_t proc_split(char **args)
     switch (hash_check)
     {
     // 프로세스 생성 및 실행
-    case 0xF5A2F5190CAEA09C:
+    case SHELL_CRT_HASH:
 
         // 생성할 프로세스의 이름은 엔트리라 하자
         if (prefix_targs[3] != 0)
@@ -91,7 +91,7 @@ uint8_t proc_split(char **args)
         break;
 
     // 프로세스 삭제
-    case 0xCA9A2418F461F5CA:
+    case SHELL_DEL_HASH:
         if (prefix_targs[3] != 0)
         {
             kshputs_error("Syntax : proc del {entry}\n");
@@ -130,7 +130,7 @@ uint8_t proc_split(char **args)
         break;
 
     // 프로세스 정보
-    case 0xF5D6A8C57AB94F05:
+    case SHELL_INFO_HASH:
         if (prefix_targs[4] != 0)
         {
             kshputs_error("Syntax : proc info {entry} {(page level)}\n");
@@ -245,7 +245,7 @@ uint8_t proc_split(char **args)
         break;
 
         // 프로세스 상태(생명주기) 변경
-    case 0xF5FAF8190CF91B8B:
+    case SHELL_CHG_HASH:
         if (prefix_targs[3] != 0)
         {
             kshputs_error("Syntax : proc chg {mod}\n");
@@ -287,7 +287,7 @@ uint8_t proc_split(char **args)
         break;
 
         // 도움
-    case 0x0A9918CC5FA26ABA:
+    case SHELL_HELP_HASH:
         if (targs[3] != 0)
         {
             kshputs_error("Syntax : proc help\n");

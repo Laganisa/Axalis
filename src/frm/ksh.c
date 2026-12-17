@@ -18,6 +18,8 @@ enum shell_incode
 stack dir_path;
 static uint8_t path_buf[3];
 
+static uint8_t path_buf[3];
+
 #pragma region shell 내부 함수
 
 static fcb_e *kcurrent_dir(void)
@@ -194,6 +196,77 @@ static uint8_t dev_split(char **args)
 
 #pragma endregion
 
+#pragma region 네트워크
+
+/*
+    L3, L4 명령어
+
+*/
+static uint8_t net_split(char **args)
+{
+    uint8_t ret;
+    uint64_t hash_check = fnv1a_hash_64(args[0]);
+    uint64_t targs[6] = {0};
+
+    for (int i = 0; i < 6; i++)
+    {
+        targs[i] = str_to_uint(args[i]);
+    }
+
+    // 누적 OR 으로 나중에 인자 개수 판별
+    uint8_t prefix_targs[6] = {0};
+
+    for (int i = 5; i >= 0; i--)
+    {
+        prefix_targs[i] = targs[i] | (i < 5 ? prefix_targs[i + 1] : 0);
+    }
+
+    switch (hash_check)
+    {
+        // l3
+    case 0x08AD0D07B553AE28:
+        if (prefix_targs[2] != 0)
+        {
+            kshputs_error("Syntax : dev con {name/path}\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    // l4
+    case 0x08AD1407B553BA0D:
+        if (prefix_targs[2] != 0)
+        {
+            kshputs_error("Syntax : dev dcon {name/path}\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    // 도움
+    case SHELL_HELP_HASH:
+        if (targs[3] != 0)
+        {
+            kshputs_error("Syntax : net help\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    default:
+        kshputs_error("Syntax : net {command} {args}\n");
+        ret = COMM_ERR;
+        break;
+    }
+
+    return ret;
+}
+
+#pragma endregion
+
 // 프롬포트를 분리하는 로직
 static void ksplit(char *args)
 {
@@ -319,6 +392,11 @@ check:
     {
         // kshputs_error("sorry yet devo\n");
         ret = sys_split(command);
+    }
+    else if (incode == 0xBD8)
+    {
+        // kshputs_error("sorry yet devo\n");
+        ret = net_split(command);
     }
     // 도움
     else if (incode == 0xC38)
