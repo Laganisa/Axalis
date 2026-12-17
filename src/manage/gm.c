@@ -37,6 +37,93 @@ void gm_pixel(
     gpu_framebuffer[y * gpu_display_width + x] = color;
 }
 
+void gm_pixel_coverage(
+    uint32_t x,
+    uint32_t y,
+    uint32_t color,
+    uint8_t coverage,
+    uint32_t clip_x,
+    uint32_t clip_y,
+    uint32_t clip_width,
+    uint32_t clip_height)
+{
+    if (coverage == 0 ||
+        x >= gpu_display_width ||
+        y >= gpu_display_height ||
+        clip_x >= gpu_display_width ||
+        clip_y >= gpu_display_height ||
+        x < clip_x ||
+        y < clip_y ||
+        x - clip_x >= clip_width ||
+        y - clip_y >= clip_height)
+    {
+        return;
+    }
+
+    uint32_t index = y * gpu_display_width + x;
+    if (coverage == 15)
+    {
+        gpu_framebuffer[index] = color;
+        return;
+    }
+
+    uint32_t background = gpu_framebuffer[index];
+    uint32_t blended = 0;
+    for (uint32_t shift = 0; shift < 32; shift += 8)
+    {
+        uint32_t foreground_channel = (color >> shift) & 0xFF;
+        uint32_t background_channel = (background >> shift) & 0xFF;
+        uint32_t channel =
+            (foreground_channel * coverage +
+             background_channel * (15 - coverage) + 7) /
+            15;
+        blended |= channel << shift;
+    }
+    gpu_framebuffer[index] = blended;
+}
+
+void gm_logo(uint32_t x, uint32_t y, uint32_t color)
+{
+    if (x >= gpu_display_width || y >= gpu_display_height)
+    {
+        return;
+    }
+
+    uint32_t width = LOGO_WIDTH;
+    uint32_t height = LOGO_HEIGHT;
+    if (width > gpu_display_width - x)
+    {
+        width = gpu_display_width - x;
+    }
+    if (height > gpu_display_height - y)
+    {
+        height = gpu_display_height - y;
+    }
+
+    for (uint32_t row = 0; row < height; ++row)
+    {
+        for (uint32_t col = 0; col < width; ++col)
+        {
+            uint8_t coverage = (uint8_t)(
+                (logo_sgn[row][col / 8] >> (4 * (7 - col % 8))) & 0xF);
+            gm_pixel_coverage(
+                x + col,
+                y + row,
+                color,
+                coverage,
+                0,
+                0,
+                gpu_display_width,
+                gpu_display_height);
+        }
+    }
+
+    if (gpu_resource_flush(x, y, width, height) < 0)
+    {
+        puts("GPU logo flush failed\n");
+    }
+}
+
 static int gm_clip_rect(
     uint32_t *x,
     uint32_t *y,
