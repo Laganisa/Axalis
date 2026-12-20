@@ -18,7 +18,60 @@ enum shell_incode
 stack dir_path;
 static uint8_t path_buf[3];
 
-static uint8_t path_buf[3];
+static uint64_t shell_buf[10];
+static uint8_t shell_buf_head;
+static uint8_t shell_buf_count;
+static uint8_t shell_buf_overflow;
+
+void ksh_record_proc_exit(uint8_t pid, int32_t status)
+{
+    if (shell_buf_count == sizeof(shell_buf) / sizeof(shell_buf[0]))
+    {
+        shell_buf_overflow = TRUE;
+        return;
+    }
+
+    uint8_t tail =
+        (uint8_t)((shell_buf_head + shell_buf_count) %
+                  (sizeof(shell_buf) / sizeof(shell_buf[0])));
+    shell_buf[tail] = ((uint64_t)pid << 32) | (uint32_t)status;
+    shell_buf_count++;
+}
+
+void ksh_flush_proc_exits(void)
+{
+    if (shell_buf_overflow)
+    {
+        kshputs_error("Process exit buffer full; some results were lost\n");
+        shell_buf_overflow = FALSE;
+    }
+
+    while (shell_buf_count != 0)
+    {
+        uint64_t result = shell_buf[shell_buf_head];
+        uint8_t pid = (uint8_t)(result >> 32);
+        int32_t status = (int32_t)(uint32_t)result;
+
+        wputs("Process ");
+        fput_uint(pid);
+        wputs(" exited with code ");
+        if (status < 0)
+        {
+            wputs("-");
+            fput_uint((uint32_t)(-(int64_t)status));
+        }
+        else
+        {
+            fput_uint((uint32_t)status);
+        }
+        wputs("\n");
+
+        shell_buf_head =
+            (uint8_t)((shell_buf_head + 1) %
+                      (sizeof(shell_buf) / sizeof(shell_buf[0])));
+        shell_buf_count--;
+    }
+}
 
 #pragma region shell 내부 함수
 
@@ -461,6 +514,8 @@ void kshell(void)
     dir_path.push(&dir_path, (uint8_t)root_dir->fid);
 
     enter("kernel in shell");
+    wm_console_line = 80 / 8;
+    wm_console_xpixel = 0;
 
     char prompt[64];
 

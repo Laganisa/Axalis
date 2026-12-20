@@ -4,6 +4,37 @@
 # ==========================================
 # QEMU Launcher
 # ==========================================
+#
+# /*
+# QEMU 실행 예시
+#   ./qemu.sh none
+#   ./qemu.sh gui
+#   ./qemu.sh net --net user
+#   ./qemu.sh net --net server --port 12345 --name net-server
+#   ./qemu.sh net --net client --host 127.0.0.1 --port 12345 --name net-client
+#   ./qemu.sh disk --disk axdisk.img
+#   ./qemu.sh full --disk axdisk.img --net user --debug --gdb-port 1234
+#
+# 공통 옵션
+#   --name NAME          인스턴스 이름 지정
+#   --debug              GDB 디버깅 모드로 시작
+#   --gdb-port PORT      GDB 포트 지정 (기본값: 1234)
+#
+# 디스크 옵션 (disk/full 모드)
+#   --disk [FILE]        디스크 이미지 지정 (기본값: axdisk.img)
+#
+# 네트워크 옵션 (net/full 모드)
+#   --net {user|server|client}
+#   --host HOST          client 연결 대상 (기본값: 127.0.0.1)
+#   --port PORT          네트워크 포트 (기본값: 12345)
+#
+# 실행 중인 인스턴스 관리
+#   ./qemu.sh list
+#   ./qemu.sh stop NAME
+#   ./qemu.sh stop-all
+#   ./qemu.sh help
+# */
+#
 
 QEMU="qemu-system-aarch64"
 

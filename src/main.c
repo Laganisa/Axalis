@@ -139,7 +139,10 @@ void kernel_main(void)
     wm_init();
 #endif
 
-    puts("Booting AxKernel!\n");
+    // puts("Booting AxKernel!\n");
+    puts_logo(
+        0,
+        0);
 
     /*
         파일 생성 후 프로세스로 만든뒤 대기 큐에 넣기
@@ -261,7 +264,7 @@ void kernel_main(void)
             NULL,
             0);
 
-        proc_dump("proc1", proc1);
+        // proc_dump("proc1", proc1);
 
         current_proc = proc1;
 #if DEBUG_DISPLAY_FLAG == 1

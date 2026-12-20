@@ -7,6 +7,7 @@
 #include "manage/_dm.h"
 #include "global/_debug.h"
 #include "manage/_nm.h"
+#include "frm/ksh.h"
 
 #include "tools/_virtio.h"
 
@@ -32,14 +33,15 @@ static uint64_t exit_call(
 {
     enter("sys_exit");
 
-    // arg1: exit code
-    // ! 아직은 그 인자에 대하여 사용하지 않음
+    put_hex(arg1);
+
     pcb_t *current = get_current_proc_addr();
     if (!pm_terminate(pm_object, current))
     {
         log("Cannot terminate the current process");
         full_stop();
     }
+    ksh_record_proc_exit(current->id, (int32_t)arg1);
 
     pcb_t *next = pm_run(pm_object);
     if (next == current ||
@@ -50,6 +52,10 @@ static uint64_t exit_call(
     }
 
     current_proc = next;
+    if (next->id == ROOT_PROC_SECT)
+    {
+        ksh_flush_proc_exits();
+    }
     _proc(next);
 
     full_stop();

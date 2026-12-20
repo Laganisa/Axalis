@@ -4,6 +4,7 @@ other/
 notes/
 *.log
 todo.md
+.qemu/
 
 # 빌드 산출물
 build/

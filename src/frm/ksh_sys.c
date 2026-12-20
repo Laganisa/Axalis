@@ -1,4 +1,5 @@
 #include "ksh_internal.h"
+#include "tools/_virtio.h"
 
 uint8_t sys_split(char **args)
 {
@@ -170,6 +171,20 @@ uint8_t sys_split(char **args)
 
         break;
 
+    // logo 명령
+    case 0xCE07F1AD70EC5BBA:
+        if (args[1] != NULL)
+        {
+            kshputs_error("Syntax : sys logo\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        puts_logo(
+            0,
+            0);
+
+        break;
     // 도움
     case SHELL_HELP_HASH:
         if (targs[3] != 0)
@@ -185,6 +200,7 @@ uint8_t sys_split(char **args)
               "sys rbt\n"
               "sys edt {name/path}\n"
               "sys cc {name/path}\n"
+              "sys logo\n"
               "sys help\n\n");
         break;
     default:

@@ -111,6 +111,8 @@ void ltr(uint32_t x,
          uint32_t y,
          char c);
 
+void puts_logo(uint32_t x, uint32_t y);
+
 uint16_t ltrs(uint32_t x,
               uint32_t y,
               const char *string);
