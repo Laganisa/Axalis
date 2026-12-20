@@ -151,7 +151,7 @@ uint8_t mem_split(char **args)
         break;
 
     // 도움
-    case 0x0A9918CC5FA26ABA:
+    case SHELL_HELP_HASH:
         if (targs[3] != 0)
         {
             kshputs_error("Syntax : mem help\n");

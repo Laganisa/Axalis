@@ -18,6 +18,61 @@ enum shell_incode
 stack dir_path;
 static uint8_t path_buf[3];
 
+static uint64_t shell_buf[10];
+static uint8_t shell_buf_head;
+static uint8_t shell_buf_count;
+static uint8_t shell_buf_overflow;
+
+void ksh_record_proc_exit(uint8_t pid, int32_t status)
+{
+    if (shell_buf_count == sizeof(shell_buf) / sizeof(shell_buf[0]))
+    {
+        shell_buf_overflow = TRUE;
+        return;
+    }
+
+    uint8_t tail =
+        (uint8_t)((shell_buf_head + shell_buf_count) %
+                  (sizeof(shell_buf) / sizeof(shell_buf[0])));
+    shell_buf[tail] = ((uint64_t)pid << 32) | (uint32_t)status;
+    shell_buf_count++;
+}
+
+void ksh_flush_proc_exits(void)
+{
+    if (shell_buf_overflow)
+    {
+        kshputs_error("Process exit buffer full; some results were lost\n");
+        shell_buf_overflow = FALSE;
+    }
+
+    while (shell_buf_count != 0)
+    {
+        uint64_t result = shell_buf[shell_buf_head];
+        uint8_t pid = (uint8_t)(result >> 32);
+        int32_t status = (int32_t)(uint32_t)result;
+
+        wputs("Process ");
+        fput_uint(pid);
+        wputs(" exited with code ");
+        if (status < 0)
+        {
+            wputs("-");
+            fput_uint((uint32_t)(-(int64_t)status));
+        }
+        else
+        {
+            fput_uint((uint32_t)status);
+        }
+        wputs("\n");
+
+        shell_buf_head =
+            (uint8_t)((shell_buf_head + 1) %
+                      (sizeof(shell_buf) / sizeof(shell_buf[0])));
+        shell_buf_count--;
+    }
+}
+
 #pragma region shell 내부 함수
 
 static fcb_e *kcurrent_dir(void)
@@ -194,6 +249,77 @@ static uint8_t dev_split(char **args)
 
 #pragma endregion
 
+#pragma region 네트워크
+
+/*
+    L3, L4 명령어
+
+*/
+static uint8_t net_split(char **args)
+{
+    uint8_t ret;
+    uint64_t hash_check = fnv1a_hash_64(args[0]);
+    uint64_t targs[6] = {0};
+
+    for (int i = 0; i < 6; i++)
+    {
+        targs[i] = str_to_uint(args[i]);
+    }
+
+    // 누적 OR 으로 나중에 인자 개수 판별
+    uint8_t prefix_targs[6] = {0};
+
+    for (int i = 5; i >= 0; i--)
+    {
+        prefix_targs[i] = targs[i] | (i < 5 ? prefix_targs[i + 1] : 0);
+    }
+
+    switch (hash_check)
+    {
+        // l3
+    case 0x08AD0D07B553AE28:
+        if (prefix_targs[2] != 0)
+        {
+            kshputs_error("Syntax : dev con {name/path}\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    // l4
+    case 0x08AD1407B553BA0D:
+        if (prefix_targs[2] != 0)
+        {
+            kshputs_error("Syntax : dev dcon {name/path}\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    // 도움
+    case SHELL_HELP_HASH:
+        if (targs[3] != 0)
+        {
+            kshputs_error("Syntax : net help\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        break;
+
+    default:
+        kshputs_error("Syntax : net {command} {args}\n");
+        ret = COMM_ERR;
+        break;
+    }
+
+    return ret;
+}
+
+#pragma endregion
+
 // 프롬포트를 분리하는 로직
 static void ksplit(char *args)
 {
@@ -320,6 +446,11 @@ check:
         // kshputs_error("sorry yet devo\n");
         ret = sys_split(command);
     }
+    else if (incode == 0xBD8)
+    {
+        // kshputs_error("sorry yet devo\n");
+        ret = net_split(command);
+    }
     // 도움
     else if (incode == 0xC38)
     {
@@ -383,6 +514,8 @@ void kshell(void)
     dir_path.push(&dir_path, (uint8_t)root_dir->fid);
 
     enter("kernel in shell");
+    wm_console_line = 80 / 8;
+    wm_console_xpixel = 0;
 
     char prompt[64];
 

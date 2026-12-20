@@ -9,5 +9,7 @@
 #include "tools/_hash.h"
 
 void kshell(void);
+void ksh_record_proc_exit(uint8_t pid, int32_t status);
+void ksh_flush_proc_exits(void);
 
 #endif

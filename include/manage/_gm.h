@@ -15,6 +15,18 @@ void gm_pixel(
     uint32_t clip_width,
     uint32_t clip_height);
 
+void gm_pixel_coverage(
+    uint32_t x,
+    uint32_t y,
+    uint32_t color,
+    uint8_t coverage,
+    uint32_t clip_x,
+    uint32_t clip_y,
+    uint32_t clip_width,
+    uint32_t clip_height);
+
+void gm_logo(uint32_t x, uint32_t y, uint32_t color);
+
 void gm_full(uint32_t color);
 
 void gm_rect(
