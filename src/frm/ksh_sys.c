@@ -1,5 +1,42 @@
 #include "ksh_internal.h"
+#include "frm/kedt.h"
+#include "global/_meta.h"
+#include "global/_shd.h"
+#include "manage/_gm.h"
+#include "manage/_wm.h"
 #include "tools/_virtio.h"
+
+static uint8_t parse_sys_uint64(const char *value, uint64_t *result)
+{
+    uint64_t parsed = 0;
+
+    if (value == NULL || *value == '\0')
+    {
+        return FALSE;
+    }
+
+    while (*value != '\0')
+    {
+        uint8_t digit;
+
+        if (*value < '0' || *value > '9')
+        {
+            return FALSE;
+        }
+
+        digit = (uint8_t)(*value - '0');
+        if (parsed > (~(uint64_t)0 - digit) / 10)
+        {
+            return FALSE;
+        }
+
+        parsed = parsed * 10 + digit;
+        value++;
+    }
+
+    *result = parsed;
+    return TRUE;
+}
 
 uint8_t sys_split(char **args)
 {
@@ -29,24 +66,38 @@ uint8_t sys_split(char **args)
     {
     // cpu 종료
     case 0x1A249B1921E2BDEA:
-        if (prefix_targs[2] != 0)
+        if (args[1] != NULL)
         {
             kshputs_error("Syntax : sys off\n");
             ret = ARGS_ERR;
             break;
         }
-        psci_cpu_on();
+        psci_cpu_off();
         break;
     // cpu 켜기
     case 0x08B05807B5566370:
-        if (prefix_targs[2] != 0)
+    {
+        uint64_t target_cpu;
+        uint64_t entry_point;
+
+        if (args[1] == NULL || args[2] == NULL || args[3] != NULL)
         {
-            kshputs_error("Syntax : sys on\n");
+            kshputs_error("Syntax : sys on {target_cpu} {entry_point}\n");
             ret = ARGS_ERR;
             break;
         }
-        psci_cpu_off();
+
+        if (!parse_sys_uint64(args[1], &target_cpu) ||
+            !parse_sys_uint64(args[2], &entry_point))
+        {
+            kshputs_error("CPU ID and entry point must be decimal integers\n");
+            ret = ARGS_ERR;
+            break;
+        }
+
+        psci_cpu_on(target_cpu, entry_point);
         break;
+    }
     // 시스템 종료
     case 0x8245A9195CEA9C6E:
         if (args[1] != NULL)
@@ -194,7 +245,7 @@ uint8_t sys_split(char **args)
             break;
         }
 
-        wputs("\nsys on\n"
+        wputs("\nsys on {target_cpu} {entry_point}\n"
               "sys off\n"
               "sys shd\n"
               "sys rbt\n"

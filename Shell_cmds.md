@@ -81,8 +81,8 @@ help
 
 ## 시스템
 
-`sys on`
-> cpu 전원을 켭니다.
+`sys on {target_cpu} {entry_point}`
+> 지정한 CPU ID를 지정한 진입 주소에서 시작합니다. 두 값은 10진수로 입력합니다.
 
 `sys off`
 > cpu 전원을 끕니다.
