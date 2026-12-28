@@ -10,7 +10,7 @@
 
 extern dcb_t nic_device;
 
-static unsigned char rx_packet_buffer[10 + 2048];
+unsigned char rx_packet_buffer[10 + 2048];
 
 void prepare_rx_buffer(void)
 {
@@ -44,12 +44,24 @@ static inline uint64_t read_daif(void)
 
 static unsigned char rx_queue_storage[VIRTIO_QUEUE_STORAGE]
     __attribute__((aligned(4096)));
+static unsigned char tx_queue_storage[VIRTIO_QUEUE_STORAGE]
+    __attribute__((aligned(4096)));
 
 void nm_init()
 {
     vq_init(g_virtio_net_base);
 
     vq_setup(g_virtio_net_base, 0, rx_queue_storage, &rx_queue);
+    vq_setup(g_virtio_net_base, 1, tx_queue_storage, &tx_queue);
+
+    for (int i = 0; i < DST_CACHE_SIZE; i++)
+    {
+        nm_connect.is_dst[i] = 0;
+        for (int j = 0; j < 6; j++)
+        {
+            nm_connect.dst_buf[i][j] = 0;
+        }
+    }
 
     for (int i = 0; i < 6; i++)
     {
@@ -57,8 +69,20 @@ void nm_init()
     }
 
     nm_connect.is_dst[0] = 1;
+    for (int i = 0; i < NETWORK_CACHE_SIZE; i++)
+    {
+        nm_connect.is_alloc[i] = 0;
+        nm_connect.payload_len[i] = 0;
+        nm_connect.payload_type[i] = 0;
+    }
+    nm_connect.last_rx_id = 0;
+    nm_connect.has_rx_packet = FALSE;
 
     queue_init(&(nm_connect.nmqueue), nm_connect.nmbuf, NETWORK_CACHE_SIZE);
+
+    VIRTIO_STATUS |= VIRTIO_STATUS_DRIVER_OK;
+    last_rx_used_idx = 0;
+    prepare_rx_buffer();
 }
 
 void net_RX_main(void)

@@ -10,26 +10,6 @@
 
 extern dcb_t nic_device;
 
-typedef struct __attribute__((packed))
-{
-    uint8_t hardware_type[2];
-    uint8_t protocol_type[2];
-    uint8_t hardware_size;
-    uint8_t protocol_size;
-    uint8_t operation[2];
-    uint8_t sender_mac[6];
-    uint8_t sender_ip[4];
-    uint8_t target_mac[6];
-    uint8_t target_ip[4];
-} arp_packet_t;
-
-typedef struct
-{
-    uint8_t is_valid;
-    uint8_t ip[4];
-    uint8_t mac[6];
-} arp_cache_entry_t;
-
 static const uint8_t nm_mac_addr[6] =
     {
         0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
@@ -61,6 +41,9 @@ static uint8_t nm_bytes_equal(
 
     return TRUE;
 }
+
+// ARP 코드가 들어갈 자리
+#pragma region arp
 
 static void nm_arp_cache_update(const uint8_t ip[4], const uint8_t mac[6])
 {
@@ -146,59 +129,6 @@ static void nm_arp_receive(const uint8_t *data, uint16_t len)
     nm_cap(target_mac, &reply, sizeof(reply), 0x0608);
 }
 
-/*
-    전송하는 함수
-*/
-void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
-{
-    enter("nm_cap");
-
-    static packet_buf_t pkt;
-
-    // VirtIO Header 초기화
-    memset(&pkt.vhdr, 0, sizeof(pkt.vhdr));
-
-    // Destination MAC
-    memcpy(pkt.eth.dst_mac, dst, 6);
-
-    // Source MAC
-    nm_copy_bytes(pkt.eth.src_mac, nm_mac_addr, sizeof(nm_mac_addr));
-
-    // EtherType
-    pkt.eth.ethertype = type;
-
-    // Payload
-    nm_copy_bytes(pkt.payload, (const uint8_t *)data, len);
-
-    uint32_t packet_size =
-        sizeof(virtio_net_hdr_t) +
-        sizeof(eth_frame_t) +
-        len;
-
-    // TX Queue
-    VIRTIO_QUEUE_SEL = 1;
-
-    tx_queue.desc[0].addr = (uint64_t)&pkt;
-    tx_queue.desc[0].len = packet_size;
-    tx_queue.desc[0].flags = 0;
-    tx_queue.desc[0].next = 0;
-
-    tx_queue.avail->flags = 0;
-    tx_queue.avail->ring[tx_queue.avail->idx % VIRTIO_QUEUE_SIZE] = 0;
-
-    virtio_mb();
-
-    tx_queue.avail->idx++;
-
-    virtio_mb();
-
-    VIRTIO_QUEUE_NOTIFY = 1;
-
-    puts("TX COMPLETE\n");
-}
-
-static unsigned char rx_packet_buffer[10 + 2048];
-
 uint8_t nm_arp_set_ipv4(const uint8_t ip[4])
 {
     if (ip == NULL)
@@ -257,6 +187,109 @@ uint8_t nm_arp_request(const uint8_t target_ip[4])
     return TRUE;
 }
 
+#pragma endregion
+
+/*
+    전송하는 함수
+*/
+void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
+{
+    enter("nm_cap");
+
+    static packet_buf_t pkt;
+
+    // VirtIO Header 초기화
+    memset(&pkt.vhdr, 0, sizeof(pkt.vhdr));
+
+    // Destination MAC
+    memcpy(pkt.eth.dst_mac, dst, 6);
+
+    // Source MAC
+    nm_copy_bytes(pkt.eth.src_mac, nm_mac_addr, sizeof(nm_mac_addr));
+
+    // EtherType
+    pkt.eth.ethertype = type;
+
+    // Payload
+    nm_copy_bytes(pkt.payload, (const uint8_t *)data, len);
+
+    uint32_t packet_size =
+        sizeof(virtio_net_hdr_t) +
+        sizeof(eth_frame_t) +
+        len;
+
+    // TX Queue
+    VIRTIO_QUEUE_SEL = 1;
+
+    tx_queue.desc[0].addr = (uint64_t)&pkt;
+    tx_queue.desc[0].len = packet_size;
+    tx_queue.desc[0].flags = 0;
+    tx_queue.desc[0].next = 0;
+
+    tx_queue.avail->flags = 0;
+    tx_queue.avail->ring[tx_queue.avail->idx % VIRTIO_QUEUE_SIZE] = 0;
+
+    virtio_mb();
+
+    tx_queue.avail->idx++;
+
+    virtio_mb();
+
+    VIRTIO_QUEUE_NOTIFY = 1;
+
+    puts("TX COMPLETE\n");
+}
+
+uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type)
+{
+    if (id >= DST_CACHE_SIZE || data == NULL || len == 0 ||
+        len > sizeof(((packet_buf_t *)0)->payload))
+    {
+        return FALSE;
+    }
+
+    for (int i = 0; i < 6; i++)
+    {
+        put_hex2(*nm_connect.dst_buf[id]);
+    }
+
+    uint8_t *dst = nm_connect.dst_buf[id];
+    if (nm_connect.is_dst[id] == 0)
+    {
+        return FALSE;
+    }
+
+    nm_cap(dst, data, len, type);
+
+    int timeout = 10000000;
+
+    puts("Waiting for TX completion...\n");
+
+    while (timeout--)
+    {
+        if (tx_queue.used->idx != last_tx_used_idx)
+        {
+            puts("TX SUCCESS\n");
+            last_tx_used_idx++;
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+extern unsigned char rx_packet_buffer[10 + 2048];
+
+static void nm_requeue_rx_descriptor(struct virtq_used_elem *elem)
+{
+    rx_queue.avail->ring[rx_queue.avail->idx % VIRTIO_QUEUE_SIZE] = elem->id;
+    virtio_mb();
+    rx_queue.avail->idx++;
+    virtio_mb();
+    VIRTIO_QUEUE_NOTIFY = 0;
+    last_rx_used_idx++;
+}
+
 uint64_t nm_discap()
 {
     /* 네트워크에서 받은 패킷을 Network Manager로 전달 */
@@ -298,37 +331,46 @@ uint64_t nm_discap()
 
     if (id == -1)
     {
-        return -1; // 더 이상 패킷을 받을 수 없음
+        if (nm_connect.nmqueue.empty(&(nm_connect.nmqueue)))
+        {
+            nm_requeue_rx_descriptor(elem);
+            return 0;
+        }
+
+        uint8_t oldest_id = nm_connect.nmqueue.pop(&(nm_connect.nmqueue));
+        if (oldest_id >= NETWORK_CACHE_SIZE)
+        {
+            nm_requeue_rx_descriptor(elem);
+            return 0;
+        }
+
+        nm_connect.is_alloc[oldest_id] = 0;
+        id = oldest_id;
+        nm_connect.is_alloc[id] = 1;
     }
 
     uint8_t now_pkt = (uint8_t)id;
 
+    uint32_t payload_len = 0;
+    if (elem->len >= frame_header_size)
+    {
+        payload_len = elem->len - frame_header_size;
+        if (payload_len > sizeof(pkt->payload))
+        {
+            payload_len = sizeof(pkt->payload);
+        }
+    }
+
+    memcpy(nm_connect.payload_buf[now_pkt], pkt->payload, payload_len);
+    nm_connect.payload_len[now_pkt] = (uint16_t)payload_len;
+    nm_connect.payload_type[now_pkt] = __builtin_bswap16(pkt->eth.ethertype);
+    memcpy(nm_connect.payload_src_mac[now_pkt], pkt->eth.src_mac, sizeof(pkt->eth.src_mac));
+    memcpy(nm_connect.payload_dst_mac[now_pkt], pkt->eth.dst_mac, sizeof(pkt->eth.dst_mac));
     nm_connect.nmqueue.push(&(nm_connect.nmqueue), now_pkt);
+    nm_connect.last_rx_id = now_pkt;
+    nm_connect.has_rx_packet = TRUE;
 
-    /*
-     * RX packet → Network Manager
-     */
-    memcpy(
-        nm_connect.payload_buf[now_pkt],
-        pkt->payload,
-        1500);
-
-    /*
-     * 사용한 descriptor 재등록
-     */
-    rx_queue.avail->ring[rx_queue.avail->idx % VIRTIO_QUEUE_SIZE] = elem->id;
-
-    virtio_mb();
-
-    rx_queue.avail->idx++;
-
-    virtio_mb();
-
-    VIRTIO_QUEUE_NOTIFY = 0;
-
-    last_rx_used_idx++;
+    nm_requeue_rx_descriptor(elem);
 
     return 1;
 }
-
-// ARP 코드가 들어갈 자리

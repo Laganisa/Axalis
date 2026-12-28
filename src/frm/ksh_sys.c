@@ -3,6 +3,7 @@
 #include "global/_meta.h"
 #include "global/_shd.h"
 #include "manage/_gm.h"
+#include "manage/_nm.h"
 #include "manage/_wm.h"
 #include "tools/_virtio.h"
 
@@ -36,6 +37,127 @@ static uint8_t parse_sys_uint64(const char *value, uint64_t *result)
 
     *result = parsed;
     return TRUE;
+}
+
+static void sys_l2_put_mac(const uint8_t mac[6])
+{
+    static const char hex[] = "0123456789ABCDEF";
+    char output[18];
+
+    for (uint8_t i = 0; i < 6; i++)
+    {
+        output[i * 3] = hex[mac[i] >> 4];
+        output[i * 3 + 1] = hex[mac[i] & 0x0F];
+        if (i < 5)
+        {
+            output[i * 3 + 2] = ':';
+        }
+    }
+    output[17] = '\0';
+    wputs(output);
+}
+
+static void sys_l2_put_payload(const uint8_t *payload, uint16_t len)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    char output[512];
+    uint16_t out_len = 0;
+
+    for (uint16_t i = 0; i < len; i++)
+    {
+        if (out_len != 0 && out_len + 3 >= sizeof(output))
+        {
+            output[out_len] = '\0';
+            wputs(output);
+            out_len = 0;
+        }
+
+        if (i != 0)
+        {
+            output[out_len++] = ' ';
+        }
+        output[out_len++] = hex[payload[i] >> 4];
+        output[out_len++] = hex[payload[i] & 0x0F];
+    }
+
+    if (out_len != 0)
+    {
+        output[out_len] = '\0';
+        wputs(output);
+    }
+}
+
+static uint8_t sys_l2_print_latest(void)
+{
+    nm_discap();
+
+    if (!nm_connect.has_rx_packet ||
+        nm_connect.last_rx_id >= NETWORK_CACHE_SIZE)
+    {
+        kshputs_error("No L2 packet received\n");
+        puts("No L2 packet received\n");
+        return FALSE;
+    }
+
+    uint8_t id = nm_connect.last_rx_id;
+    uint16_t len = nm_connect.payload_len[id];
+    if (len > sizeof(nm_connect.payload_buf[id]))
+    {
+        kshputs_error("Invalid L2 packet length\n");
+        puts("Invalid L2 packet length\n");
+        return FALSE;
+    }
+
+    wputs("Latest L2 packet\nDestination MAC: ");
+    sys_l2_put_mac(nm_connect.payload_dst_mac[id]);
+    wputs("\nSource MAC: ");
+    sys_l2_put_mac(nm_connect.payload_src_mac[id]);
+    wputs("\nEtherType: ");
+    whex(nm_connect.payload_type[id]);
+    wputs("\nPayload length: ");
+    fput_uint(len);
+    wputs("\nPayload (hex): ");
+    sys_l2_put_payload(nm_connect.payload_buf[id], len);
+    wputs("\n");
+    return TRUE;
+}
+
+static void sys_l2_print_info(void)
+{
+    uint8_t found_destination = FALSE;
+
+    wputs("L2 destinations:\n");
+    for (uint8_t id = 0; id < DST_CACHE_SIZE; id++)
+    {
+        if (!nm_connect.is_dst[id])
+        {
+            continue;
+        }
+
+        found_destination = TRUE;
+        wputs("id ");
+        fput_uint(id);
+        wputs(" MAC ");
+        sys_l2_put_mac(nm_connect.dst_buf[id]);
+        wputs("\n");
+    }
+
+    if (!found_destination)
+    {
+        wputs("no destination available\n");
+    }
+
+    wputs("Queued RX packets: ");
+    fput_uint(nm_connect.nmqueue.count);
+    wputs("\n");
+
+    if (nm_connect.has_rx_packet &&
+        nm_connect.last_rx_id < NETWORK_CACHE_SIZE)
+    {
+        wputs("Latest RX packet length: ");
+        fput_uint(nm_connect.payload_len[nm_connect.last_rx_id]);
+        wputs("\n");
+    }
 }
 
 uint8_t sys_split(char **args)
@@ -119,10 +241,10 @@ uint8_t sys_split(char **args)
         reboot();
         break;
 
-    case 0x08AD0E07B553AFDB:
-        if (prefix_targs[2] != 0)
+    case SHELL_L2_HASH:
+        if (args[1] == NULL)
         {
-            kshputs_error("Syntax : sys l2 {cmd}\n");
+            kshputs_error("Syntax : sys l2 {rx|tx|info}\n");
             ret = ARGS_ERR;
             break;
         }
@@ -132,17 +254,89 @@ uint8_t sys_split(char **args)
             {
             // rx
             case SHELL_RX_HASH:
-
+                if (args[2] != NULL)
+                {
+                    kshputs_error("Syntax : sys l2 rx\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+                if (!sys_l2_print_latest())
+                {
+                    ret = COMM_ERR;
+                    break;
+                }
                 break;
-                // tx
+
             case SHELL_TX_HASH:
+            {
+                uint64_t id;
+                uint64_t type;
+                uint8_t payload[255];
+                uint16_t len = 0;
 
+                if (args[2] == NULL || args[3] == NULL ||
+                    args[4] == NULL || args[5] != NULL)
+                {
+                    kshputs_error("Syntax : sys l2 tx {id} {type} {text}\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+
+                if (!parse_sys_uint64(args[2], &id) ||
+                    !parse_sys_uint64(args[3], &type) ||
+                    id >= DST_CACHE_SIZE || type > 0xFFFF)
+                {
+                    kshputs_error("L2 id or type is out of range\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+
+                while (args[4][len] != '\0')
+                {
+                    if (len >= sizeof(payload))
+                    {
+                        kshputs_error("L2 text must be 1 to 255 bytes\n");
+                        ret = ARGS_ERR;
+                        break;
+                    }
+                    payload[len] = (uint8_t)args[4][len];
+                    len++;
+                }
+
+                if (ret != COMM_OK)
+                {
+                    break;
+                }
+
+                if (len == 0)
+                {
+                    kshputs_error("L2 text must be 1 to 255 bytes\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+
+                if (!nm_send((uint8_t)id, payload, len, (uint16_t)type))
+                {
+                    kshputs_error("L2 transmission failed\n");
+                    ret = COMM_ERR;
+                }
                 break;
+            }
+
             // info
             case SHELL_INFO_HASH:
-
+                if (args[2] != NULL)
+                {
+                    kshputs_error("Syntax : sys l2 info\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+                sys_l2_print_info();
                 break;
+
             default:
+                kshputs_error("Syntax : sys l2 {rx|tx|info}\n");
+                ret = COMM_ERR;
                 break;
             }
         }
@@ -223,7 +417,7 @@ uint8_t sys_split(char **args)
         break;
 
     // logo 명령
-    case 0xCE07F1AD70EC5BBA:
+    case SHELL_LOGO_HASH:
         if (args[1] != NULL)
         {
             kshputs_error("Syntax : sys logo\n");
@@ -249,6 +443,9 @@ uint8_t sys_split(char **args)
               "sys off\n"
               "sys shd\n"
               "sys rbt\n"
+              "sys l2 rx\n"
+              "sys l2 tx {id} {type} {text}\n"
+              "sys l2 info\n"
               "sys edt {name/path}\n"
               "sys cc {name/path}\n"
               "sys logo\n"

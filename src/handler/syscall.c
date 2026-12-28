@@ -579,40 +579,12 @@ static uint64_t l2_send_call(
     uint64_t arg4,
     uint64_t arg5)
 {
-    /*
-        송신 시스템 콜
-        버퍼에 있는걸 복사후 전송
-    */
-
     uint8_t *data = (uint8_t *)arg1;
     uint8_t id = (uint8_t)arg2;
     uint8_t len = (uint8_t)arg3;
     uint16_t type = (uint16_t)arg4;
 
-    /*
-        id로 찾는 로직
-    */
-
-    uint8_t *dst = nm_connect.dst_buf[id];
-
-    if (dst == NULL || nm_connect.is_dst[id] == 0)
-    {
-        return -1;
-    }
-
-    nm_cap(dst, data, len, type);
-
-    int timeout = 10000000;
-    while (timeout--)
-    {
-        if (tx_queue.used->idx != last_tx_used_idx)
-        {
-            puts("TX SUCCESS\n");
-            last_tx_used_idx++;
-            return 0;
-        }
-    }
-    return -1; // 타임아웃
+    return nm_send(id, data, len, type) ? 0 : (uint64_t)-1;
 }
 
 // 나중에 프로토콜을 통한 소통으로 만들기

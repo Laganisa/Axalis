@@ -416,15 +416,15 @@ if [[ "$MODE" == "net" || "$MODE" == "full" ]]; then
 
         server)
             ARGS+=(
-                -netdev socket,id=net0,listen=:$NET_PORT
-                -device virtio-net-device,netdev=net0
+                -netdev "socket,id=net0,listen=:$NET_PORT"
+                -device "virtio-net-device,netdev=net0,mac=${MAC:-52:54:00:12:34:56}"
             )
             ;;
 
         client)
             ARGS+=(
-                -netdev socket,id=net0,connect=$NET_HOST:$NET_PORT
-                -device virtio-net-device,netdev=net0
+                -netdev "socket,id=net0,connect=$NET_HOST:$NET_PORT"
+                -device "virtio-net-device,netdev=net0,mac=${MAC:-52:54:00:12:34:57}"
             )
             ;;
 
@@ -459,7 +459,7 @@ echo "=========================================="
 # Run in foreground.
 # PID is stored separately for each instance.
 
-"$QEMU" "${ARGS[@]}" &
+"$QEMU" "${ARGS[@]}" <&0 &
 QEMU_PID=$!
 
 echo "$QEMU_PID" > "$PIDFILE"

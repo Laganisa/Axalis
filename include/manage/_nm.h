@@ -19,13 +19,41 @@ typedef struct __attribute__((packed)) virtio_net_hdr
 
 } virtio_net_hdr_t;
 
-//
+#pragma region eth
+
+// 이더넷 프래임
 typedef struct __attribute__((packed)) eth_frame
 {
     uint8_t dst_mac[6];
     uint8_t src_mac[6];
     uint16_t ethertype;
 } eth_frame_t;
+
+#pragma endregion
+
+#pragma region arp
+
+typedef struct __attribute__((packed))
+{
+    uint8_t hardware_type[2];
+    uint8_t protocol_type[2];
+    uint8_t hardware_size;
+    uint8_t protocol_size;
+    uint8_t operation[2];
+    uint8_t sender_mac[6];
+    uint8_t sender_ip[4];
+    uint8_t target_mac[6];
+    uint8_t target_ip[4];
+} arp_packet_t;
+
+typedef struct
+{
+    uint8_t is_valid;
+    uint8_t ip[4];
+    uint8_t mac[6];
+} arp_cache_entry_t;
+
+#pragma endregion
 
 typedef struct __attribute__((packed))
 {
@@ -55,10 +83,17 @@ typedef struct NMv1_connect
 
     // ! 나중에 동적할당으로 바꾸기
     uint8_t payload_buf[NETWORK_CACHE_SIZE][1500];
+    uint16_t payload_len[NETWORK_CACHE_SIZE];
+    uint16_t payload_type[NETWORK_CACHE_SIZE];
+    uint8_t payload_src_mac[NETWORK_CACHE_SIZE][6];
+    uint8_t payload_dst_mac[NETWORK_CACHE_SIZE][6];
+    uint8_t last_rx_id;
+    uint8_t has_rx_packet;
 } NMv1_connect;
 
 #define nm_connect (*(NMv1_connect *)NM_ADDR_START)
 void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type);
+uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type);
 uint64_t nm_discap();
 uint8_t nm_arp_set_ipv4(const uint8_t ip[4]);
 uint8_t nm_arp_lookup(const uint8_t ip[4], uint8_t mac[6]);

@@ -277,7 +277,7 @@ static uint8_t net_split(char **args)
     switch (hash_check)
     {
         // l3
-    case 0x08AD0D07B553AE28:
+    case SHELL_L3_HASH:
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev con {name/path}\n");
@@ -285,15 +285,57 @@ static uint8_t net_split(char **args)
             break;
         }
 
+        {
+            switch (fnv1a_hash_64(args[1]))
+            {
+            // rx
+            case SHELL_RX_HASH:
+
+                break;
+                // tx
+            case SHELL_TX_HASH:
+
+                break;
+            // info
+            case SHELL_INFO_HASH:
+
+                break;
+
+            default:
+                break;
+            }
+        }
+
         break;
 
     // l4
-    case 0x08AD1407B553BA0D:
+    case SHELL_L4_HASH:
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev dcon {name/path}\n");
             ret = ARGS_ERR;
             break;
+        }
+
+        {
+            switch (fnv1a_hash_64(args[1]))
+            {
+            // rx
+            case SHELL_RX_HASH:
+
+                break;
+                // tx
+            case SHELL_TX_HASH:
+
+                break;
+            // info
+            case SHELL_INFO_HASH:
+
+                break;
+
+            default:
+                break;
+            }
         }
 
         break;
