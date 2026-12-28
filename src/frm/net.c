@@ -50,6 +50,10 @@ static unsigned char tx_queue_storage[VIRTIO_QUEUE_STORAGE]
 void nm_init()
 {
     vq_init(g_virtio_net_base);
+    if (!nm_init_device_mac(g_virtio_net_base))
+    {
+        full_stop();
+    }
 
     vq_setup(g_virtio_net_base, 0, rx_queue_storage, &rx_queue);
     vq_setup(g_virtio_net_base, 1, tx_queue_storage, &tx_queue);

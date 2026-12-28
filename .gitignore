@@ -13,6 +13,8 @@ build/
 *.img
 *.bin
 *.map
+*.pcap
+
 
 # 에디터 개인 설정
 .vscode/

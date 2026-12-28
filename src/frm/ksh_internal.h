@@ -50,5 +50,6 @@ uint8_t file_split(char **args, fcb_e *current_dir, uint8_t depth);
 uint8_t mem_split(char **args);
 uint8_t proc_split(char **args);
 uint8_t sys_split(char **args);
+uint8_t net_split(char **args);
 
 #endif

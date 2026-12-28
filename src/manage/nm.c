@@ -10,13 +10,13 @@
 
 extern dcb_t nic_device;
 
-static const uint8_t nm_mac_addr[6] =
-    {
-        0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
+static uint8_t nm_mac_addr[6];
 static uint8_t nm_ipv4_addr[4];
 static uint8_t nm_ipv4_is_set;
 static arp_cache_entry_t nm_arp_cache[DST_CACHE_SIZE];
 static uint8_t nm_arp_next_entry;
+
+#define VIRTIO_NET_F_MAC 5
 
 static void nm_copy_bytes(uint8_t *dst, const uint8_t *src, uint32_t len)
 {
@@ -24,6 +24,65 @@ static void nm_copy_bytes(uint8_t *dst, const uint8_t *src, uint32_t len)
     {
         dst[i] = src[i];
     }
+}
+
+uint8_t nm_init_device_mac(uint64_t net_base)
+{
+    if (net_base == 0)
+    {
+        puts("VirtIO-net MMIO base is unavailable\n");
+        return FALSE;
+    }
+
+    VIRTIO_HOST_FEATURES_SEL = 0;
+    uint32_t host_features = VIRTIO_HOST_FEATURES;
+    if ((host_features & (1U << VIRTIO_NET_F_MAC)) == 0)
+    {
+        puts("VirtIO-net does not offer the MAC feature\n");
+        return FALSE;
+    }
+
+    VIRTIO_GUEST_FEATURES_SEL = 0;
+    VIRTIO_GUEST_FEATURES = 1U << VIRTIO_NET_F_MAC;
+
+    uint32_t mac_low = virtio_mmio_read_config32(net_base, 0);
+    uint32_t mac_high = virtio_mmio_read_config32(net_base, 4);
+    uint8_t mac[6] = {
+        (uint8_t)mac_low,
+        (uint8_t)(mac_low >> 8),
+        (uint8_t)(mac_low >> 16),
+        (uint8_t)(mac_low >> 24),
+        (uint8_t)mac_high,
+        (uint8_t)(mac_high >> 8)};
+
+    uint8_t all_zero = TRUE;
+    for (uint8_t i = 0; i < sizeof(mac); i++)
+    {
+        if (mac[i] != 0)
+        {
+            all_zero = FALSE;
+            break;
+        }
+    }
+
+    if (all_zero || (mac[0] & 1U) != 0)
+    {
+        puts("VirtIO-net returned an invalid unicast MAC address\n");
+        return FALSE;
+    }
+
+    nm_copy_bytes(nm_mac_addr, mac, sizeof(nm_mac_addr));
+    puts("VirtIO-net MAC: ");
+    for (uint8_t i = 0; i < sizeof(nm_mac_addr); i++)
+    {
+        if (i != 0)
+        {
+            puts(":");
+        }
+        put_hex2(nm_mac_addr[i]);
+    }
+    puts("\n");
+    return TRUE;
 }
 
 static uint8_t nm_bytes_equal(
