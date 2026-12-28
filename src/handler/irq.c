@@ -66,7 +66,6 @@ void irq_handler_main(pcb_t *proc)
         _proc(proc);
     }
     // 네트워크 인터럽트
-    // 나중에 만들기
     else if (irq_nr == g_virtio_net_irq)
     {
         log("net");

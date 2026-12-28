@@ -169,6 +169,15 @@ uint8_t nm_arp_request(const uint8_t target_ip[4])
         return FALSE;
     }
 
+    for (uint8_t i = 0; i < DST_CACHE_SIZE; i++)
+    {
+        if (nm_arp_cache[i].is_valid &&
+            nm_bytes_equal(nm_arp_cache[i].ip, target_ip, sizeof(nm_arp_cache[i].ip)))
+        {
+            nm_arp_cache[i].is_valid = FALSE;
+        }
+    }
+
     arp_packet_t request = {0};
     uint8_t broadcast_mac[6] =
         {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -292,6 +301,8 @@ static void nm_requeue_rx_descriptor(struct virtq_used_elem *elem)
 
 uint64_t nm_discap()
 {
+    enter("nm_discap");
+
     /* 네트워크에서 받은 패킷을 Network Manager로 전달 */
     if (rx_queue.used->idx == last_rx_used_idx)
     {

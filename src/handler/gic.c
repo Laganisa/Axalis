@@ -3,6 +3,8 @@
 #include "global/_meta.h"
 #include "_macro.h"
 
+extern uint32_t g_virtio_net_irq;
+
 void gic_enable_irq(uint32_t irq)
 {
     volatile uint32_t *reg = &GIC_DIST_REG(0x100 + (irq / 32) * 4);
@@ -36,12 +38,6 @@ void gic_init(void)
 {
     GIC_DIST_CTRL = 1;
 
-    // IRQ 79 → CPU 0
-    GIC_DIST_REG8(0x84F) = 0x01;
-
-    // IRQ 79 enable
-    GIC_DIST_REG(0x108) |= (1U << 15);
-
     /* Distributor Disable */
     // GIC_DIST_CTRL = 0;
 
@@ -60,6 +56,13 @@ void gic_init(void)
     /* Timer IRQ */
     gic_set_priority(NSPTI, 0xA0);
     gic_enable_irq(NSPTI);
+
+    if (g_virtio_net_irq >= 32 && g_virtio_net_irq < 1020)
+    {
+        gic_set_target_cpu0(g_virtio_net_irq);
+        gic_set_priority(g_virtio_net_irq, 0x80);
+        gic_enable_irq(g_virtio_net_irq);
+    }
 
     /* Distributor Enable */
     GIC_DIST_CTRL = 1;
