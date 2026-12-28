@@ -71,10 +71,10 @@ void irq_handler_main(pcb_t *proc)
         log("net");
 
         uint32_t status = VIRTIO_INTERRUPT_STATUS;
-        // nm 케시에 저장하기
-        nm_discap();
+        VIRTIO_INTERRUPT_ACK = status; // 처리 전에 ACK
 
-        VIRTIO_INTERRUPT_ACK = status;
+        while (rx_queue.used->idx != last_rx_used_idx)
+            nm_discap(); // 밀린 패킷 모두 처리
 
         // 인터럽트 처리 후
         GIC_CPU_EOI = iar;

@@ -430,6 +430,11 @@ if [[ "$MODE" == "net" || "$MODE" == "full" ]]; then
 
     esac
 
+    # 패킷 캡처
+    ARGS+=(
+        -object "filter-dump,id=f0,netdev=net0,file=net-$NAME.pcap"
+    )
+
 fi
 
 # ==========================================
