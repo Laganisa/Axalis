@@ -1,11 +1,15 @@
-#include "knet/knet.h"
+#include "frm/knet.h"
 #include "manage/_nm.h"
 #include "_macro.h"
 
-static inline uint16_t ipv4_htons(uint16_t value)
+static inline uint16_t htons(uint16_t value)
 {
     return __builtin_bswap16(value);
 }
+
+#define ntohs(x) htons(x)
+
+#pragma region ipv4
 
 uint16_t ipv4_checksum(const void *data, size_t len)
 {
@@ -62,6 +66,7 @@ int ipv4_output(netif_t *nif,
     memcpy(next_hop_ip, &next_hop, sizeof(next_hop_ip));
 
     uint8_t next_hop_mac[6];
+
     if (!knet_arp_lookup(next_hop_ip, next_hop_mac))
     {
         (void)knet_arp_request(next_hop_ip);
@@ -74,9 +79,9 @@ int ipv4_output(netif_t *nif,
 
     new_ip_hdr->ver_ihl = 0x45;
     new_ip_hdr->tos = 0;
-    new_ip_hdr->total_len = ipv4_htons((uint16_t)(len + 20));
-    new_ip_hdr->id = ipv4_htons(ip_id++);
-    new_ip_hdr->flags_frag = ipv4_htons(0x4000);
+    new_ip_hdr->total_len = htons((uint16_t)(len + 20));
+    new_ip_hdr->id = htons(ip_id++);
+    new_ip_hdr->flags_frag = htons(0x4000);
     new_ip_hdr->ttl = 64;
     new_ip_hdr->protocol = proto;
     new_ip_hdr->src_ip = nif->ip_addr;
@@ -102,7 +107,7 @@ void ipv4_input(netif_t *nif, const uint8_t *pkt, size_t len)
 
     const ipv4_hdr_t *hdr = (const ipv4_hdr_t *)pkt;
     size_t ihl = (hdr->ver_ihl & 0x0F) * 4;
-    uint16_t total = ipv4_htons(hdr->total_len);
+    uint16_t total = htons(hdr->total_len);
 
     if ((hdr->ver_ihl >> 4) != 4 ||
         ihl < 20 ||
@@ -111,9 +116,64 @@ void ipv4_input(netif_t *nif, const uint8_t *pkt, size_t len)
         total > len ||
         ipv4_checksum(hdr, ihl) != 0 ||
         hdr->dst_ip != nif->ip_addr ||
-        (ipv4_htons(hdr->flags_frag) & 0x3FFF))
+        (htons(hdr->flags_frag) & 0x3FFF))
     {
         return;
     }
 
+    puts("IPV4 RX OK\n");
 }
+
+#pragma endregion
+
+#pragma region icmp
+
+void icmp_input(
+    netif_t *nif,
+    uint32_t src,
+    const uint8_t *data,
+    size_t len)
+{
+
+    const icmp_hdr_t *hdr = (const icmp_hdr_t *)data;
+
+    if (
+        len < 8 ||
+        ipv4_checksum(data, len))
+    {
+        return;
+    }
+
+    // type == 8
+    if (1)
+    {
+    }
+    // type == 0
+    else if (1)
+    {
+        /* code */
+    }
+    else
+    {
+        return;
+    }
+}
+
+int icmp_puts_request(netif_t *nif, uint32_t dst, uint16_t id, uint16_t seq)
+{
+
+    icmp_hdr_t *new_icmp_hdr;
+
+    new_icmp_hdr->type = 8;
+    new_icmp_hdr->code = 0;
+    new_icmp_hdr->id = htons(id);
+    new_icmp_hdr->seq = htos(seq);
+
+    new_icmp_hdr->checksum = 0;
+
+    // ??
+
+    ipv4_output(nif, dst, 1, 1, 1);
+}
+
+#pragma endregion

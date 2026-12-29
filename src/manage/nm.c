@@ -3,7 +3,7 @@
 #include "global/_io.h"
 #include "tools/_asm.h"
 #include "tools/_virtio.h"
-#include "knet/knet.h"
+#include "frm/knet.h"
 
 /*
     네트워크 송신 및 관리 함수가 있는 파일

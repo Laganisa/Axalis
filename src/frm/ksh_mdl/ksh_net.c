@@ -1,9 +1,7 @@
 #include "manage/_nm.h"
 #include "frm/ksh_internal.h"
 #include "frm/ksh.h"
-#include "knet/knet.h"
-
-#pragma region 네트워크
+#include "frm/knet.h"
 
 /*
     L3, L4 명령어
@@ -219,6 +217,7 @@ uint8_t net_split(char **args)
 
     // l4
     case SHELL_L4_HASH:
+
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev dcon {name/path}\n");
@@ -268,5 +267,3 @@ uint8_t net_split(char **args)
 
     return ret;
 }
-
-#pragma endregion
