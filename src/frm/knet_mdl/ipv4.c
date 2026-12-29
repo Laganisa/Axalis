@@ -15,13 +15,6 @@ volatile uint8_t icmp_ping_reply_received;
 static volatile uint16_t icmp_ping_expected_id;
 static volatile uint16_t icmp_ping_expected_seq;
 
-static inline uint16_t htons(uint16_t value)
-{
-    return __builtin_bswap16(value);
-}
-
-#define ntohs(x) htons(x)
-
 #pragma region ipv4
 
 uint16_t ipv4_checksum(const void *data, size_t len)
@@ -143,9 +136,19 @@ void ipv4_input(netif_t *nif, const uint8_t *pkt, size_t len)
 
     puts("IPV4 RX OK\n");
 
+    // icmp
     if (hdr->protocol == 1)
     {
         icmp_input(
+            nif,
+            hdr->src_ip,
+            pkt + ihl,
+            total - ihl);
+    }
+    // udp
+    else if (hdr->protocol == 17)
+    {
+        udp_input(
             nif,
             hdr->src_ip,
             pkt + ihl,

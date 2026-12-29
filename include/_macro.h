@@ -141,4 +141,11 @@ static inline volatile uint32_t *virtio_blk_reg_ptr(uint32_t offset)
 
 #pragma endregion
 
+static inline uint16_t htons(uint16_t value)
+{
+    return __builtin_bswap16(value);
+}
+
+#define ntohs(x) htons(x)
+
 #endif

@@ -83,6 +83,8 @@
 
 // 네트워크 관리자 관련
 
+#define NETWORK_PORT_SIZE 8
+
 // 그래픽 관련
 #define FULL_WIDTH 640
 #define FULL_HIGHT 360

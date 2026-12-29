@@ -65,6 +65,10 @@ typedef struct NMv1_connect
     uint8_t payload_dst_mac[NETWORK_CACHE_SIZE][6];
     uint8_t last_rx_id;
     uint8_t has_rx_packet;
+
+    // 포트 관리
+    uint16_t mmg_port[NETWORK_PORT_SIZE];
+
 } NMv1_connect;
 
 #define nm_connect (*(NMv1_connect *)NM_ADDR_START)

@@ -352,12 +352,12 @@ static void ksplit(char *args)
         grammar_err = 1;
     }
 
-    // char * 형 배열 준비 (최대 6개)
-    char *command[6] = {0};
+    // char * 형 배열 준비 (최대 7개)
+    char *command[7] = {0};
     int temp_idx = 0;
 
     // 위쪽 파싱에서 멈춘 위치 i부터 시작
-    while (temp_idx < 6)
+    while (temp_idx < 7)
     {
         char *tok = next_token(args, &i);
 
@@ -370,8 +370,20 @@ static void ksplit(char *args)
         command[temp_idx++] = tok;
     }
 
-    // 6개를 넘는 인자가 남았는지 확인
+    // 7개를 넘는 인자가 남았는지 확인
     int too_many = next_token(args, &i) != 0;
+
+    uint8_t allow_seven_args = FALSE;
+    if (!grammar_err &&
+        target != NULL &&
+        temp_idx == 7 &&
+        CMD_IS(target, "net") &&
+        CMD_IS(command[0], "l4") &&
+        CMD_IS(command[1], "udp") &&
+        CMD_IS(command[2], "tx"))
+    {
+        allow_seven_args = TRUE;
+    }
 
     // 리턴 변수 받는 부분
     uint8_t ret = UNKNOW_ERR;
@@ -382,7 +394,9 @@ static void ksplit(char *args)
         ret = GRMMER_ERR;
     }
     // 길이, 인자 개수
-    else if (len > 64 || too_many)
+    else if (len > 64 ||
+             too_many ||
+             (temp_idx > 6 && !allow_seven_args))
     {
         ret = ARGS_ERR;
     }

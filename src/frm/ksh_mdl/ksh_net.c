@@ -52,6 +52,33 @@ static uint8_t net_parse_ipv4(const char *text, uint8_t ip[4])
     return TRUE;
 }
 
+static uint8_t net_parse_port(const char *text, uint16_t *port)
+{
+    if (text == NULL || port == NULL || *text == '\0')
+    {
+        return FALSE;
+    }
+
+    uint32_t value = 0;
+    while (*text >= '0' && *text <= '9')
+    {
+        value = value * 10 + (uint32_t)(*text - '0');
+        if (value > 65535)
+        {
+            return FALSE;
+        }
+        text++;
+    }
+
+    if (*text != '\0' || value == 0)
+    {
+        return FALSE;
+    }
+
+    *port = (uint16_t)value;
+    return TRUE;
+}
+
 static void net_print_mac(const uint8_t mac[6])
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -196,9 +223,9 @@ uint8_t net_split(char **args)
 {
     uint8_t ret = COMM_OK;
     uint64_t hash_check = fnv1a_hash_64(args[0]);
-    uint64_t targs[6] = {0};
+    uint64_t targs[7] = {0};
 
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
     {
         if (args[i] != NULL)
         {
@@ -207,12 +234,12 @@ uint8_t net_split(char **args)
     }
 
     // 누적 OR 으로 나중에 인자 개수 판별
-    uint8_t prefix_targs[6] = {0};
+    uint8_t prefix_targs[7] = {0};
 
-    for (int i = 5; i >= 0; i--)
+    for (int i = 6; i >= 0; i--)
     {
         prefix_targs[i] = targs[i];
-        if (i < 5)
+        if (i < 6)
         {
             prefix_targs[i] |= prefix_targs[i + 1];
         }
@@ -369,17 +396,126 @@ uint8_t net_split(char **args)
 
     // l4
     case SHELL_L4_HASH:
-
-        if (prefix_targs[2] != 0)
+        if (args[1] == NULL)
         {
-            kshputs_error("Syntax : dev dcon {name/path}\n");
+            kshputs_error("Syntax : net l4 {udp|rx|tx|info}\n");
             ret = ARGS_ERR;
             break;
         }
 
         {
-            switch (fnv1a_hash_64(args[1]))
+            uint64_t protocol_hash = fnv1a_hash_64(args[1]);
+            if (protocol_hash != SHELL_UDP_HASH &&
+                prefix_targs[2] != 0)
             {
+                kshputs_error("Syntax : net l4 {udp|rx|tx|info}\n");
+                ret = ARGS_ERR;
+                break;
+            }
+
+            switch (protocol_hash)
+            {
+            case SHELL_UDP_HASH:
+                if (args[2] == NULL)
+                {
+                    kshputs_error("Syntax : net l4 udp {tx|open|close} ...\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+
+                switch (fnv1a_hash_64(args[2]))
+                {
+                case SHELL_TX_HASH:
+                {
+                    uint16_t src_port;
+                    uint8_t dst_ip_bytes[4];
+                    uint16_t dst_port;
+                    if (args[3] == NULL ||
+                        args[4] == NULL ||
+                        args[5] == NULL ||
+                        args[6] == NULL ||
+                        !net_parse_port(args[3], &src_port) ||
+                        !net_parse_ipv4(args[4], dst_ip_bytes) ||
+                        !net_parse_port(args[5], &dst_port))
+                    {
+                        kshputs_error("Syntax : net l4 udp tx {src_port} {ip} {dst_port} {text}\n");
+                        ret = ARGS_ERR;
+                        break;
+                    }
+
+                    uint32_t dst_ip = net_ipv4_to_u32(dst_ip_bytes);
+                    size_t data_len = strlen(args[6]);
+                    if (udp_output(
+                            &knet_netif,
+                            dst_ip,
+                            src_port,
+                            dst_port,
+                            args[6],
+                            (uint16_t)data_len) != 0)
+                    {
+                        kshputs_error("UDP transmit failed\n");
+                        ret = COMM_ERR;
+                        break;
+                    }
+
+                    wputs("UDP sent to ");
+                    wputs(args[4]);
+                    wputs(":");
+                    fput_uint(dst_port);
+                    wputs("\n");
+                    break;
+                }
+
+                case SHELL_UDP_OPEN_HASH:
+                case SHELL_UDP_CLOSE_HASH:
+                {
+                    uint16_t port;
+                    if (args[3] == NULL ||
+                        args[4] != NULL ||
+                        !net_parse_port(args[3], &port))
+                    {
+                        kshputs_error("Syntax : net l4 udp {open|close} {port}\n");
+                        ret = ARGS_ERR;
+                        break;
+                    }
+
+                    int result;
+                    if (fnv1a_hash_64(args[2]) == SHELL_UDP_OPEN_HASH)
+                    {
+                        result = udp_open(&nm_connect, port);
+                    }
+                    else
+                    {
+                        result = udp_close(&nm_connect, port);
+                    }
+
+                    if (result != 0)
+                    {
+                        kshputs_error("UDP port operation failed\n");
+                        ret = COMM_ERR;
+                        break;
+                    }
+
+                    wputs("UDP port ");
+                    fput_uint(port);
+                    if (fnv1a_hash_64(args[2]) == SHELL_UDP_OPEN_HASH)
+                    {
+                        wputs(" opened\n");
+                    }
+                    else
+                    {
+                        wputs(" closed\n");
+                    }
+                    break;
+                }
+
+                default:
+                    kshputs_error("Syntax : net l4 udp {tx|open|close} ...\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+                break;
+
             // rx
             case SHELL_RX_HASH:
 
@@ -394,6 +530,8 @@ uint8_t net_split(char **args)
                 break;
 
             default:
+                kshputs_error("Syntax : net l4 {udp|rx|tx|info}\n");
+                ret = ARGS_ERR;
                 break;
             }
         }

@@ -153,6 +153,10 @@ void nm_init(void)
         nm_connect.payload_len[i] = 0;
         nm_connect.payload_type[i] = 0;
     }
+    for (int i = 0; i < NETWORK_PORT_SIZE; i++)
+    {
+        nm_connect.mmg_port[i] = 0;
+    }
     nm_connect.last_rx_id = 0;
     nm_connect.has_rx_packet = FALSE;
 
