@@ -76,6 +76,7 @@ uint8_t nm_init_device_mac(uint64_t net_base)
     }
 
     nm_copy_bytes(nm_mac_addr, mac, sizeof(nm_mac_addr));
+    nm_copy_bytes(knet_netif.mac, mac, sizeof(knet_netif.mac));
     nm_mac_is_set = TRUE;
     puts("VirtIO-net MAC: ");
     for (uint8_t i = 0; i < sizeof(nm_mac_addr); i++)
@@ -288,6 +289,15 @@ uint64_t nm_discap()
         knet_arp_input(
             pkt->payload,
             (uint16_t)(elem->len - frame_header_size));
+    }
+    else if (elem->len >= frame_header_size &&
+             pkt->eth.ethertype == 0x0008 &&
+             elem->len - frame_header_size <= sizeof(pkt->payload))
+    {
+        ipv4_input(
+            &knet_netif,
+            pkt->payload,
+            elem->len - frame_header_size);
     }
 
     int16_t id = -1;

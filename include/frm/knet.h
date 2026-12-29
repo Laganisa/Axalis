@@ -50,6 +50,9 @@ typedef struct __attribute__((packed))
     uint16_t seq;
 } icmp_hdr_t;
 
+extern netif_t knet_netif;
+extern volatile uint8_t icmp_ping_reply_received;
+
 #pragma region arp
 
 void knet_arp_input(const uint8_t *data, uint16_t len);

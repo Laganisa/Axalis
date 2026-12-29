@@ -10,8 +10,6 @@ typedef struct
     uint8_t mac[6];
 } arp_cache_entry_t;
 
-static uint8_t knet_ipv4_addr[4];
-static uint8_t knet_ipv4_is_set;
 static arp_cache_entry_t knet_arp_cache[KNET_ARP_CACHE_SIZE];
 static uint8_t knet_arp_next_entry;
 
@@ -96,8 +94,10 @@ void knet_arp_input(const uint8_t *data, uint16_t len)
 
     if (request->operation[0] != 0x00 ||
         request->operation[1] != 0x01 ||
-        !knet_ipv4_is_set ||
-        !knet_bytes_equal(request->target_ip, knet_ipv4_addr, sizeof(knet_ipv4_addr)))
+        !knet_bytes_equal(
+            request->target_ip,
+            (const uint8_t *)&knet_netif.ip_addr,
+            sizeof(knet_netif.ip_addr)))
     {
         return;
     }
@@ -113,7 +113,10 @@ void knet_arp_input(const uint8_t *data, uint16_t len)
     {
         return;
     }
-    knet_copy_bytes(reply.sender_ip, knet_ipv4_addr, sizeof(reply.sender_ip));
+    knet_copy_bytes(
+        reply.sender_ip,
+        (const uint8_t *)&knet_netif.ip_addr,
+        sizeof(reply.sender_ip));
     knet_copy_bytes(reply.target_mac, request->sender_mac, sizeof(reply.target_mac));
     knet_copy_bytes(reply.target_ip, request->sender_ip, sizeof(reply.target_ip));
 
@@ -129,8 +132,11 @@ uint8_t knet_arp_set_ipv4(const uint8_t ip[4])
         return FALSE;
     }
 
-    knet_copy_bytes(knet_ipv4_addr, ip, sizeof(knet_ipv4_addr));
-    knet_ipv4_is_set = TRUE;
+    knet_netif.ip_addr =
+        (uint32_t)ip[0] |
+        ((uint32_t)ip[1] << 8) |
+        ((uint32_t)ip[2] << 16) |
+        ((uint32_t)ip[3] << 24);
     return TRUE;
 }
 
@@ -156,8 +162,11 @@ uint8_t knet_arp_lookup(const uint8_t ip[4], uint8_t mac[6])
 
 uint8_t knet_arp_request(const uint8_t target_ip[4])
 {
-    if (!knet_ipv4_is_set || target_ip == NULL ||
-        knet_bytes_equal(target_ip, knet_ipv4_addr, sizeof(knet_ipv4_addr)))
+    if (target_ip == NULL ||
+        knet_bytes_equal(
+            target_ip,
+            (const uint8_t *)&knet_netif.ip_addr,
+            sizeof(knet_netif.ip_addr)))
     {
         return FALSE;
     }
@@ -184,7 +193,10 @@ uint8_t knet_arp_request(const uint8_t target_ip[4])
     {
         return FALSE;
     }
-    knet_copy_bytes(request.sender_ip, knet_ipv4_addr, sizeof(request.sender_ip));
+    knet_copy_bytes(
+        request.sender_ip,
+        (const uint8_t *)&knet_netif.ip_addr,
+        sizeof(request.sender_ip));
     knet_copy_bytes(request.target_ip, target_ip, sizeof(request.target_ip));
 
     nm_cap(broadcast_mac, &request, sizeof(request), 0x0608);

@@ -70,6 +70,128 @@ static void net_print_mac(const uint8_t mac[6])
     wputs(output);
 }
 
+static uint32_t net_ipv4_to_u32(const uint8_t ip[4])
+{
+    return (uint32_t)ip[0] |
+           ((uint32_t)ip[1] << 8) |
+           ((uint32_t)ip[2] << 16) |
+           ((uint32_t)ip[3] << 24);
+}
+
+static void net_u32_to_ipv4(uint32_t ip, uint8_t bytes[4])
+{
+    bytes[0] = (uint8_t)ip;
+    bytes[1] = (uint8_t)(ip >> 8);
+    bytes[2] = (uint8_t)(ip >> 16);
+    bytes[3] = (uint8_t)(ip >> 24);
+}
+
+static uint64_t net_counter_read(void)
+{
+    uint64_t counter;
+    asm volatile("mrs %0, cntpct_el0" : "=r"(counter));
+    return counter;
+}
+
+static uint64_t net_counter_frequency(void)
+{
+    uint64_t frequency;
+    asm volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
+    return frequency;
+}
+
+static uint8_t net_wait_for_arp(const uint8_t next_hop_ip[4], uint64_t timeout_ticks)
+{
+    uint64_t start = net_counter_read();
+    uint8_t next_hop_mac[6];
+
+    while (!knet_arp_lookup(next_hop_ip, next_hop_mac))
+    {
+        if (net_counter_read() - start >= timeout_ticks)
+        {
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+static uint8_t net_ping(const char *target_text)
+{
+    uint8_t target_ip[4];
+    if (!net_parse_ipv4(target_text, target_ip))
+    {
+        kshputs_error("Syntax : net l3 ip ping {ip}\n");
+        return ARGS_ERR;
+    }
+
+    uint32_t target = net_ipv4_to_u32(target_ip);
+    uint32_t next_hop = ipv4_next_hop(&knet_netif, target);
+    if (next_hop == 0)
+    {
+        kshputs_error("No route to host\n");
+        return COMM_ERR;
+    }
+
+    uint8_t next_hop_ip[4];
+    net_u32_to_ipv4(next_hop, next_hop_ip);
+
+    uint64_t frequency = net_counter_frequency();
+    if (frequency == 0)
+    {
+        kshputs_error("System timer is unavailable\n");
+        return COMM_ERR;
+    }
+
+    static uint16_t sequence;
+    sequence++;
+
+    uint8_t next_hop_mac[6];
+    uint8_t has_arp = knet_arp_lookup(next_hop_ip, next_hop_mac);
+    if (icmp_puts_request(&knet_netif, target, 1, sequence) != 0)
+    {
+        if (has_arp)
+        {
+            kshputs_error("Could not send ICMP echo request\n");
+            return COMM_ERR;
+        }
+
+        if (!net_wait_for_arp(next_hop_ip, frequency / 10))
+        {
+            kshputs_error("Request timed out while resolving ARP\n");
+            return COMM_ERR;
+        }
+
+        if (icmp_puts_request(&knet_netif, target, 1, sequence) != 0)
+        {
+            kshputs_error("Could not send ICMP echo request\n");
+            return COMM_ERR;
+        }
+    }
+
+    uint64_t start = net_counter_read();
+    while (!icmp_ping_reply_received)
+    {
+        if (net_counter_read() - start >= frequency)
+        {
+            break;
+        }
+    }
+
+    if (!icmp_ping_reply_received)
+    {
+        kshputs_error("Request timed out\n");
+        return COMM_ERR;
+    }
+
+    wputs("Reply from ");
+    wputs(target_text);
+    wputs(" seq ");
+    fput_uint(sequence);
+    wputs("\n");
+    return COMM_OK;
+}
+
 uint8_t net_split(char **args)
 {
     uint8_t ret = COMM_OK;
@@ -89,7 +211,11 @@ uint8_t net_split(char **args)
 
     for (int i = 5; i >= 0; i--)
     {
-        prefix_targs[i] = targs[i] | (i < 5 ? prefix_targs[i + 1] : 0);
+        prefix_targs[i] = targs[i];
+        if (i < 5)
+        {
+            prefix_targs[i] |= prefix_targs[i + 1];
+        }
     }
 
     switch (hash_check)
@@ -98,7 +224,7 @@ uint8_t net_split(char **args)
     case SHELL_L3_HASH:
         if (args[1] == NULL)
         {
-            kshputs_error("Syntax : net l3 {arp|rx|tx|info}\n");
+            kshputs_error("Syntax : net l3 {arp|ip|tx|info}\n");
             ret = ARGS_ERR;
             break;
         }
@@ -193,8 +319,34 @@ uint8_t net_split(char **args)
                 }
                 break;
 
-            // rx
-            case SHELL_RX_HASH:
+            // ip
+            case 0x08B74207B55C5CBC:
+                if (args[2] == NULL)
+                {
+                    kshputs_error("Syntax : net l3 ip ping {ip}\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
+
+                switch (fnv1a_hash_64(args[2]))
+                {
+                // ping
+                case 0xBF30E00DC53307A9:
+                    if (args[3] == NULL || args[4] != NULL)
+                    {
+                        kshputs_error("Syntax : net l3 ip ping {ip}\n");
+                        ret = ARGS_ERR;
+                        break;
+                    }
+
+                    ret = net_ping(args[3]);
+                    break;
+
+                default:
+                    kshputs_error("Syntax : net l3 ip ping {ip}\n");
+                    ret = ARGS_ERR;
+                    break;
+                }
 
                 break;
                 // tx
@@ -207,7 +359,7 @@ uint8_t net_split(char **args)
                 break;
 
             default:
-                kshputs_error("Syntax : net l3 {arp|rx|tx|info}\n");
+                kshputs_error("Syntax : net l3 {arp|ip|tx|info}\n");
                 ret = COMM_ERR;
                 break;
             }

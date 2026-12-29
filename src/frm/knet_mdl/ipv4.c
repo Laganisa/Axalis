@@ -1,6 +1,19 @@
 #include "frm/knet.h"
 #include "manage/_nm.h"
 #include "_macro.h"
+#include "global/_io.h"
+#include "tools/_asm.h"
+
+netif_t knet_netif = {
+    .ip_addr = 0x0F02000A,
+    .netmask = 0x00FFFFFF,
+    .gateway = 0x0202000A,
+    .mtu = 1500};
+
+volatile uint8_t icmp_ping_reply_received;
+
+static volatile uint16_t icmp_ping_expected_id;
+static volatile uint16_t icmp_ping_expected_seq;
 
 static inline uint16_t htons(uint16_t value)
 {
@@ -41,7 +54,12 @@ uint32_t ipv4_next_hop(const netif_t *nif, uint32_t dst)
         return 0;
     }
 
-    return ((dst & nif->netmask) == (nif->ip_addr & nif->netmask)) ? dst : nif->gateway;
+    if ((dst & nif->netmask) == (nif->ip_addr & nif->netmask))
+    {
+        return dst;
+    }
+
+    return nif->gateway;
 }
 
 int ipv4_output(netif_t *nif,
@@ -50,8 +68,10 @@ int ipv4_output(netif_t *nif,
                 const void *payload,
                 uint16_t len)
 {
-    if (nif == NULL || (payload == NULL && len != 0) ||
-        (uint32_t)len + 20 > nif->mtu || (uint32_t)len + 20 > 1500)
+    if (nif == NULL ||
+        (payload == NULL && len != 0) ||
+        (uint32_t)len + 20 > nif->mtu ||
+        (uint32_t)len + 20 > 1500)
     {
         return -1;
     }
@@ -73,7 +93,7 @@ int ipv4_output(netif_t *nif,
         return -1;
     }
 
-    static uint8_t buf[1500];
+    uint8_t buf[1500];
     static uint16_t ip_id;
     ipv4_hdr_t *new_ip_hdr = (ipv4_hdr_t *)buf;
 
@@ -122,6 +142,15 @@ void ipv4_input(netif_t *nif, const uint8_t *pkt, size_t len)
     }
 
     puts("IPV4 RX OK\n");
+
+    if (hdr->protocol == 1)
+    {
+        icmp_input(
+            nif,
+            hdr->src_ip,
+            pkt + ihl,
+            total - ihl);
+    }
 }
 
 #pragma endregion
@@ -138,6 +167,8 @@ void icmp_input(
     const icmp_hdr_t *hdr = (const icmp_hdr_t *)data;
 
     if (
+        nif == NULL ||
+        data == NULL ||
         len < 8 ||
         ipv4_checksum(data, len))
     {
@@ -145,13 +176,34 @@ void icmp_input(
     }
 
     // type == 8
-    if (1)
+    if (hdr->type == 8)
     {
+        if (hdr->code != 0 || len > 1500)
+        {
+            return;
+        }
+
+        uint8_t reply[1500];
+        memcpy(reply, data, len);
+        reply[0] = 0;
+        reply[2] = 0;
+        reply[3] = 0;
+
+        uint16_t checksum = ipv4_checksum(reply, len);
+        reply[2] = (uint8_t)checksum;
+        reply[3] = (uint8_t)(checksum >> 8);
+
+        (void)ipv4_output(nif, src, 1, reply, (uint16_t)len);
     }
     // type == 0
-    else if (1)
+    else if (hdr->type == 0)
     {
-        /* code */
+        if (hdr->code == 0 &&
+            ntohs(hdr->id) == icmp_ping_expected_id &&
+            ntohs(hdr->seq) == icmp_ping_expected_seq)
+        {
+            icmp_ping_reply_received = TRUE;
+        }
     }
     else
     {
@@ -159,21 +211,28 @@ void icmp_input(
     }
 }
 
-int icmp_puts_request(netif_t *nif, uint32_t dst, uint16_t id, uint16_t seq)
+int icmp_puts_request(
+    netif_t *nif,
+    uint32_t dst,
+    uint16_t id,
+    uint16_t seq)
 {
 
-    icmp_hdr_t *new_icmp_hdr;
+    icmp_hdr_t new_icmp_hdr;
 
-    new_icmp_hdr->type = 8;
-    new_icmp_hdr->code = 0;
-    new_icmp_hdr->id = htons(id);
-    new_icmp_hdr->seq = htos(seq);
+    new_icmp_hdr.type = 8;
+    new_icmp_hdr.code = 0;
+    new_icmp_hdr.id = htons(id);
+    new_icmp_hdr.seq = htons(seq);
 
-    new_icmp_hdr->checksum = 0;
+    new_icmp_hdr.checksum = 0;
+    new_icmp_hdr.checksum = ipv4_checksum(&new_icmp_hdr, 8);
 
-    // ??
+    icmp_ping_expected_id = id;
+    icmp_ping_expected_seq = seq;
+    icmp_ping_reply_received = FALSE;
 
-    ipv4_output(nif, dst, 1, 1, 1);
+    return ipv4_output(nif, dst, 1, &new_icmp_hdr, 8);
 }
 
 #pragma endregion
