@@ -1,6 +1,7 @@
 #include "manage/_nm.h"
-#include "ksh_internal.h"
+#include "frm/ksh_internal.h"
 #include "frm/ksh.h"
+#include "knet/knet.h"
 
 #pragma region 네트워크
 
@@ -129,7 +130,7 @@ uint8_t net_split(char **args)
                         break;
                     }
 
-                    if (!nm_arp_set_ipv4(local_ip))
+                    if (!knet_arp_set_ipv4(local_ip))
                     {
                         kshputs_error("Failed to set local IPv4 address\n");
                         ret = COMM_ERR;
@@ -154,7 +155,7 @@ uint8_t net_split(char **args)
                         break;
                     }
 
-                    if (!nm_arp_request(target_ip))
+                    if (!knet_arp_request(target_ip))
                     {
                         kshputs_error("ARP request could not be sent; set local IPv4 first\n");
                         ret = COMM_ERR;
@@ -167,7 +168,7 @@ uint8_t net_split(char **args)
                          timeout < 10000000;
                          timeout++)
                     {
-                        if (nm_arp_lookup(target_ip, target_mac))
+                        if (knet_arp_lookup(target_ip, target_mac))
                         {
                             resolved = TRUE;
                             break;

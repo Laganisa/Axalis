@@ -11,3 +11,5 @@ size_t kstrlen(const char *str)
 
     return (size_t)(p - str);
 }
+
+// 네트워크 잡 함수들이 들어갈 예정

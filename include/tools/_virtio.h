@@ -274,8 +274,6 @@ uint8_t virtio_blk_write_sector(uint32_t sector, const void *buffer);
 
 void virtio_blk_irq_handle(void);
 
-void net_TX_main(void);
-
 extern uint64_t g_virtio_snd_base;
 
 void vsnd_init(void);

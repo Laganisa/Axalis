@@ -1,5 +1,5 @@
 #include "frm/ksh.h"
-#include "ksh_internal.h"
+#include "frm/ksh_internal.h"
 #include "manage/_wm.h"
 
 extern uint8_t global_dsk_mut;

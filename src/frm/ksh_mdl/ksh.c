@@ -1,5 +1,5 @@
 #include "frm/ksh.h"
-#include "ksh_internal.h"
+#include "frm/ksh_internal.h"
 #include "frm/kedt.h"
 #include "global/_io.h"
 #include "global/_meta.h"

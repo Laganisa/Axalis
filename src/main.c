@@ -69,9 +69,7 @@ void master(uint64_t dtb_addr)
     parse_dtb(dtb_addr);
 
 #if defined(NET)
-    net_RX_main();
-#elif B_MASTER_FLAG == 0
-    net_TX_main();
+    kernel_main();
 #elif B_MASTER_FLAG == 1
     kernel_main();
 #elif B_MASTER_FLAG == 2

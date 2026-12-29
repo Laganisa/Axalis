@@ -1,4 +1,4 @@
-#include "ksh_internal.h"
+#include "frm/ksh_internal.h"
 #include "frm/kedt.h"
 #include "global/_meta.h"
 #include "global/_shd.h"
@@ -7,6 +7,7 @@
 #include "manage/_wm.h"
 #include "tools/_virtio.h"
 
+// tools/utils로 넘기기
 static uint8_t parse_sys_uint64(const char *value, uint64_t *result)
 {
     uint64_t parsed = 0;
@@ -39,6 +40,7 @@ static uint8_t parse_sys_uint64(const char *value, uint64_t *result)
     return TRUE;
 }
 
+// tools/utils로 넘기기
 static void sys_l2_put_mac(const uint8_t mac[6])
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -57,6 +59,7 @@ static void sys_l2_put_mac(const uint8_t mac[6])
     wputs(output);
 }
 
+// tools/utils로 넘기기
 static void sys_l2_put_payload(const uint8_t *payload, uint16_t len)
 {
     static const char hex[] = "0123456789ABCDEF";

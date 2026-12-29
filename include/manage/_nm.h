@@ -31,30 +31,6 @@ typedef struct __attribute__((packed)) eth_frame
 
 #pragma endregion
 
-#pragma region arp
-
-typedef struct __attribute__((packed))
-{
-    uint8_t hardware_type[2];
-    uint8_t protocol_type[2];
-    uint8_t hardware_size;
-    uint8_t protocol_size;
-    uint8_t operation[2];
-    uint8_t sender_mac[6];
-    uint8_t sender_ip[4];
-    uint8_t target_mac[6];
-    uint8_t target_ip[4];
-} arp_packet_t;
-
-typedef struct
-{
-    uint8_t is_valid;
-    uint8_t ip[4];
-    uint8_t mac[6];
-} arp_cache_entry_t;
-
-#pragma endregion
-
 typedef struct __attribute__((packed))
 {
     virtio_net_hdr_t vhdr;
@@ -96,15 +72,10 @@ void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type);
 uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type);
 uint64_t nm_discap();
 uint8_t nm_init_device_mac(uint64_t net_base);
-uint8_t nm_arp_set_ipv4(const uint8_t ip[4]);
-uint8_t nm_arp_lookup(const uint8_t ip[4], uint8_t mac[6]);
-uint8_t nm_arp_request(const uint8_t target_ip[4]);
-void nm_init();
+uint8_t nm_get_mac_address(uint8_t mac[6]);
+void nm_init(void);
 uint8_t nm_queue(NMv1_connect *queue, uint8_t cmd, uint8_t val); // 송신용도
 
 // 송신 용도
-
-// 수신용도
-void net_RX_main(void);
 
 #endif

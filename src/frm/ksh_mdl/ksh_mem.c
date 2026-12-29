@@ -1,5 +1,5 @@
 #include "frm/ksh.h"
-#include "ksh_internal.h"
+#include "frm/ksh_internal.h"
 #include "manage/_wm.h"
 
 static uint8_t mem_parse_address(const char *text, uint64_t *address)
