@@ -145,6 +145,15 @@ void ipv4_input(netif_t *nif, const uint8_t *pkt, size_t len)
             pkt + ihl,
             total - ihl);
     }
+    // tcp
+    else if (hdr->protocol == 6)
+    {
+        tcp_input(
+            nif,
+            hdr,
+            pkt + ihl,
+            total - ihl);
+    }
     // udp
     else if (hdr->protocol == 17)
     {

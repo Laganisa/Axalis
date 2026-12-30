@@ -218,196 +218,6 @@ static uint8_t net_ping(const char *target_text)
     return COMM_OK;
 }
 
-static uint8_t net_arp_cmd(char **args)
-{
-    if (args[0] == NULL)
-    {
-        kshputs_error("Syntax : net arp {set {local_ipv4}|req {target_ipv4}}\n");
-        return ARGS_ERR;
-    }
-
-    switch (fnv1a_hash_64(args[0]))
-    {
-    case SHELL_SET_HASH:
-    {
-        uint8_t local_ip[4];
-        if (args[1] == NULL ||
-            args[2] != NULL ||
-            !net_parse_ipv4(args[1], local_ip))
-        {
-            kshputs_error("Syntax : net arp set {local_ipv4}\n");
-            return ARGS_ERR;
-        }
-
-        if (!knet_arp_set_ipv4(local_ip))
-        {
-            kshputs_error("Failed to set local IPv4 address\n");
-            return COMM_ERR;
-        }
-
-        wputs("Local IPv4 set: ");
-        wputs(args[1]);
-        wputs("\n");
-        return COMM_OK;
-    }
-
-    case SHELL_REQ_HASH:
-    {
-        uint8_t target_ip[4];
-        uint8_t target_mac[6];
-        if (args[1] == NULL ||
-            args[2] != NULL ||
-            !net_parse_ipv4(args[1], target_ip))
-        {
-            kshputs_error("Syntax : net arp req {target_ipv4}\n");
-            return ARGS_ERR;
-        }
-
-        if (!knet_arp_request(target_ip))
-        {
-            kshputs_error("ARP request could not be sent\n");
-            return COMM_ERR;
-        }
-
-        wputs("ARP request sent; waiting for reply...\n");
-        uint8_t resolved = FALSE;
-        for (volatile uint32_t timeout = 0;
-             timeout < 10000000;
-             timeout++)
-        {
-            if (knet_arp_lookup(target_ip, target_mac))
-            {
-                resolved = TRUE;
-                break;
-            }
-        }
-
-        if (!resolved)
-        {
-            kshputs_error("ARP timeout\n");
-            return COMM_ERR;
-        }
-
-        wputs("ARP response received: ");
-        net_print_mac(target_mac);
-        wputs("\n");
-        return COMM_OK;
-    }
-
-    default:
-        kshputs_error("Syntax : net arp {set {local_ipv4}|req {target_ipv4}}\n");
-        return ARGS_ERR;
-    }
-}
-
-static uint8_t net_ip_cmd(char **args)
-{
-    if (args[0] == NULL ||
-        fnv1a_hash_64(args[0]) != SHELL_PING_HASH ||
-        args[1] == NULL ||
-        args[2] != NULL)
-    {
-        kshputs_error("Syntax : net ip ping {ip}\n");
-        return ARGS_ERR;
-    }
-
-    return net_ping(args[1]);
-}
-
-static uint8_t net_udp_cmd(char **args)
-{
-    if (args[0] == NULL)
-    {
-        kshputs_error("Syntax : net udp {tx|open|close} ...\n");
-        return ARGS_ERR;
-    }
-
-    uint64_t operation_hash = fnv1a_hash_64(args[0]);
-    if (operation_hash == SHELL_TX_HASH)
-    {
-        uint16_t src_port;
-        uint8_t dst_ip_bytes[4];
-        uint16_t dst_port;
-        if (args[1] == NULL ||
-            args[2] == NULL ||
-            args[3] == NULL ||
-            args[4] == NULL ||
-            args[5] != NULL ||
-            !net_parse_port(args[1], &src_port) ||
-            !net_parse_ipv4(args[2], dst_ip_bytes) ||
-            !net_parse_port(args[3], &dst_port))
-        {
-            kshputs_error("Syntax : net udp tx {src_port} {ip} {dst_port} {text}\n");
-            return ARGS_ERR;
-        }
-
-        uint32_t dst_ip = net_ipv4_to_u32(dst_ip_bytes);
-        size_t data_len = strlen(args[4]);
-        if (udp_output(
-                &knet_netif,
-                dst_ip,
-                src_port,
-                dst_port,
-                args[4],
-                (uint16_t)data_len) != 0)
-        {
-            kshputs_error("UDP transmit failed\n");
-            return COMM_ERR;
-        }
-
-        wputs("UDP sent to ");
-        wputs(args[2]);
-        wputs(":");
-        fput_uint(dst_port);
-        wputs("\n");
-        return COMM_OK;
-    }
-
-    if (operation_hash == SHELL_UDP_OPEN_HASH ||
-        operation_hash == SHELL_UDP_CLOSE_HASH)
-    {
-        uint16_t port;
-        if (args[1] == NULL ||
-            args[2] != NULL ||
-            !net_parse_port(args[1], &port))
-        {
-            kshputs_error("Syntax : net udp {open|close} {port}\n");
-            return ARGS_ERR;
-        }
-
-        int result;
-        if (operation_hash == SHELL_UDP_OPEN_HASH)
-        {
-            result = udp_open(&nm_connect, port);
-        }
-        else
-        {
-            result = udp_close(&nm_connect, port);
-        }
-
-        if (result != 0)
-        {
-            kshputs_error("UDP port operation failed\n");
-            return COMM_ERR;
-        }
-
-        wputs("UDP port ");
-        fput_uint(port);
-        if (operation_hash == SHELL_UDP_OPEN_HASH)
-        {
-            wputs(" opened\n");
-        }
-        else
-        {
-            wputs(" closed\n");
-        }
-        return COMM_OK;
-    }
-
-    kshputs_error("Syntax : net udp {tx|open|close} ...\n");
-    return ARGS_ERR;
-}
-
 uint8_t net_split(char **args)
 {
     if (args == NULL || args[0] == NULL)
@@ -419,13 +229,221 @@ uint8_t net_split(char **args)
     switch (fnv1a_hash_64(args[0]))
     {
     case SHELL_ARP_HASH:
-        return net_arp_cmd(args + 1);
+        if (args[1] == NULL)
+        {
+            kshputs_error("Syntax : net arp {set {local_ipv4}|req {target_ipv4}}\n");
+            return ARGS_ERR;
+        }
+
+        switch (fnv1a_hash_64(args[1]))
+        {
+        case SHELL_SET_HASH:
+        {
+            uint8_t local_ip[4];
+            if (args[2] == NULL ||
+                args[3] != NULL ||
+                !net_parse_ipv4(args[2], local_ip))
+            {
+                kshputs_error("Syntax : net arp set {local_ipv4}\n");
+                return ARGS_ERR;
+            }
+
+            if (!knet_arp_set_ipv4(local_ip))
+            {
+                kshputs_error("Failed to set local IPv4 address\n");
+                return COMM_ERR;
+            }
+
+            wputs("Local IPv4 set: ");
+            wputs(args[2]);
+            wputs("\n");
+            return COMM_OK;
+        }
+
+        case SHELL_REQ_HASH:
+        {
+            uint8_t target_ip[4];
+            uint8_t target_mac[6];
+            if (args[2] == NULL ||
+                args[3] != NULL ||
+                !net_parse_ipv4(args[2], target_ip))
+            {
+                kshputs_error("Syntax : net arp req {target_ipv4}\n");
+                return ARGS_ERR;
+            }
+
+            if (!knet_arp_request(target_ip))
+            {
+                kshputs_error("ARP request could not be sent\n");
+                return COMM_ERR;
+            }
+
+            wputs("ARP request sent; waiting for reply...\n");
+            uint8_t resolved = FALSE;
+            for (volatile uint32_t timeout = 0;
+                 timeout < 10000000;
+                 timeout++)
+            {
+                if (knet_arp_lookup(target_ip, target_mac))
+                {
+                    resolved = TRUE;
+                    break;
+                }
+            }
+
+            if (!resolved)
+            {
+                kshputs_error("ARP timeout\n");
+                return COMM_ERR;
+            }
+
+            wputs("ARP response received: ");
+            net_print_mac(target_mac);
+            wputs("\n");
+            return COMM_OK;
+        }
+
+        default:
+            kshputs_error("Syntax : net arp {set {local_ipv4}|req {target_ipv4}}\n");
+            return ARGS_ERR;
+        }
 
     case SHELL_IP_HASH:
-        return net_ip_cmd(args + 1);
+        if (args[1] == NULL ||
+            fnv1a_hash_64(args[1]) != SHELL_PING_HASH ||
+            args[2] == NULL ||
+            args[3] != NULL)
+        {
+            kshputs_error("Syntax : net ip ping {ip}\n");
+            return ARGS_ERR;
+        }
+
+        return net_ping(args[2]);
 
     case SHELL_UDP_HASH:
-        return net_udp_cmd(args + 1);
+        if (args[1] == NULL)
+        {
+            kshputs_error("Syntax : net udp {tx|open|close} ...\n");
+            return ARGS_ERR;
+        }
+
+        switch (fnv1a_hash_64(args[1]))
+        {
+        case SHELL_TX_HASH:
+        {
+            uint16_t src_port;
+            uint8_t dst_ip_bytes[4];
+            uint16_t dst_port;
+            if (args[2] == NULL ||
+                args[3] == NULL ||
+                args[4] == NULL ||
+                args[5] == NULL ||
+                args[6] != NULL ||
+                !net_parse_port(args[2], &src_port) ||
+                !net_parse_ipv4(args[3], dst_ip_bytes) ||
+                !net_parse_port(args[4], &dst_port))
+            {
+                kshputs_error("Syntax : net udp tx {src_port} {ip} {dst_port} {text}\n");
+                return ARGS_ERR;
+            }
+
+            uint32_t dst_ip = net_ipv4_to_u32(dst_ip_bytes);
+            size_t data_len = strlen(args[5]);
+            if (udp_output(
+                    &knet_netif,
+                    dst_ip,
+                    src_port,
+                    dst_port,
+                    args[5],
+                    (uint16_t)data_len) != 0)
+            {
+                kshputs_error("UDP transmit failed\n");
+                return COMM_ERR;
+            }
+
+            wputs("UDP sent to ");
+            wputs(args[3]);
+            wputs(":");
+            fput_uint(dst_port);
+            wputs("\n");
+            return COMM_OK;
+        }
+
+        case SHELL_UDP_OPEN_HASH:
+        case SHELL_UDP_CLOSE_HASH:
+        {
+            uint16_t port;
+            if (args[2] == NULL ||
+                args[3] != NULL ||
+                !net_parse_port(args[2], &port))
+            {
+                kshputs_error("Syntax : net udp {open|close} {port}\n");
+                return ARGS_ERR;
+            }
+
+            int result;
+            if (fnv1a_hash_64(args[1]) == SHELL_UDP_OPEN_HASH)
+            {
+                result = port_open(&nm_connect, port, 0);
+            }
+            else
+            {
+                result = port_close(&nm_connect, port, 0);
+            }
+
+            if (result != 0)
+            {
+                kshputs_error("UDP port operation failed\n");
+                return COMM_ERR;
+            }
+
+            wputs("UDP port ");
+            fput_uint(port);
+            if (fnv1a_hash_64(args[1]) == SHELL_UDP_OPEN_HASH)
+            {
+                wputs(" opened\n");
+            }
+            else
+            {
+                wputs(" closed\n");
+            }
+            return COMM_OK;
+        }
+
+        default:
+            kshputs_error("Syntax : net udp {tx|open|close} ...\n");
+            return ARGS_ERR;
+        }
+
+    case SHELL_TCP_HASH:
+        if (args[1] == NULL ||
+            fnv1a_hash_64(args[1]) != SHELL_LSN_HASH ||
+            args[2] == NULL ||
+            args[3] != NULL)
+        {
+            kshputs_error("Syntax : net tcp listen {port}\n");
+            return ARGS_ERR;
+        }
+
+        {
+            uint16_t port;
+            if (!net_parse_port(args[2], &port))
+            {
+                kshputs_error("Syntax : net tcp lsn {port}\n");
+                return ARGS_ERR;
+            }
+
+            if (tcp_listen(port) == 0)
+            {
+                wputs("TCP listening on port ");
+                fput_uint(port);
+                wputs("\n");
+                return COMM_OK;
+            }
+
+            kshputs_error("TCP listen failed\n");
+            return COMM_ERR;
+        }
 
     case SHELL_HELP_HASH:
         if (args[1] != NULL)

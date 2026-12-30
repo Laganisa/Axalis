@@ -110,9 +110,9 @@ typedef struct __attribute__((packed))
 
 } udp_hdr_t;
 
-int udp_open(NMv1_connect *cnct, uint16_t port);
-int udp_close(NMv1_connect *cnct, uint16_t port);
-uint8_t udp_is_open(NMv1_connect *cnct, uint16_t port);
+int port_open(NMv1_connect *cnct, uint16_t port, uint8_t mod);
+int port_close(NMv1_connect *cnct, uint16_t port, uint8_t mod);
+uint8_t port_is_open(NMv1_connect *cnct, uint16_t port, uint8_t mod);
 
 int udp_output(
     netif_t *nif,
@@ -126,6 +126,59 @@ void udp_input(
     uint32_t src,
     const uint8_t *data,
     size_t len);
+
+#pragma endregion
+
+#pragma region tcp
+
+enum tcp_flag
+{
+    FIN = 0x01,
+    SYN = 0x02,
+    RST = 0x04,
+    PSH = 0x08,
+    ACK = 0x10,
+};
+
+typedef enum
+{
+    TCP_CLOSED,
+    TCP_LISTEN,
+    TCP_SYN_RCVD,
+    TCP_ESTABLISHED
+} tcp_state_t;
+
+typedef struct __attribute__((packed))
+{
+    uint16_t src_port; // 보내는 포트
+    uint16_t dst_port; // 받는 포트
+    uint32_t seq;
+    uint32_t ack;
+    uint8_t data_off;
+    uint8_t flag;
+
+    uint16_t window;
+    uint16_t checksum;
+    uint16_t ugt_ptr;
+
+} tcp_hdr_t;
+
+typedef struct
+{
+    tcp_state_t state;
+    uint16_t local_port;  // 2
+    uint16_t remote_port; // 2
+    uint32_t remote_ip;   // 4, ip->src 값 그대로
+    uint32_t iss;         // 4, 내 시작 번호
+    uint32_t snd_una;     // 4, 아직 확인 못 받은 첫 번호
+    uint32_t snd_nxt;     // 4, 다음에 보낼 번호
+    uint32_t rcv_nxt;     // 4, 다음에 받을 번호
+} tcb_t;
+
+uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const void *seg, uint16_t len);
+int tcp_listen(uint16_t port);
+void tcp_input(netif_t *nif, const ipv4_hdr_t *ip, const uint8_t *seg, uint16_t len);
+void tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
 
 #pragma endregion
 

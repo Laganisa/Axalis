@@ -68,7 +68,7 @@ void irq_handler_main(pcb_t *proc)
     // 네트워크 인터럽트
     else if (irq_nr == g_virtio_net_irq)
     {
-        log("net");
+        // log("net");
 
         uint32_t status = VIRTIO_INTERRUPT_STATUS;
         VIRTIO_INTERRUPT_ACK = status; // 처리 전에 ACK

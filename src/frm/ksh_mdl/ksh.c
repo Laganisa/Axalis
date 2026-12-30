@@ -196,7 +196,7 @@ static uint8_t dev_split(char **args)
         break;
 
     // 장치 정보
-    case 0xF5D6A8C57AB94F05:
+    case SHELL_INFO_HASH:
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev info {name/path}\n");
@@ -207,7 +207,7 @@ static uint8_t dev_split(char **args)
         break;
 
     // 장치 열기
-    case 0xF84F97B4633670E9:
+    case SHELL_OPN_HASH:
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev opn {name/path}\n");
@@ -218,7 +218,7 @@ static uint8_t dev_split(char **args)
         break;
 
     // 장치 닫기
-    case 0x9EC2699513C0F9C3:
+    case SHELL_CLS_HASH:
         if (prefix_targs[2] != 0)
         {
             kshputs_error("Syntax : dev cls {name/path}\n");
@@ -229,7 +229,7 @@ static uint8_t dev_split(char **args)
         break;
 
     // 도움
-    case 0x0A9918CC5FA26ABA:
+    case SHELL_HELP_HASH:
         if (targs[3] != 0)
         {
             kshputs_error("Syntax : dev help\n");

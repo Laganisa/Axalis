@@ -20,6 +20,7 @@ int udp_output(
         return -1;
     }
 
+    // 이거 맞아?
     uint8_t buf[1500];
     udp_hdr_t *hdr = (udp_hdr_t *)buf;
 
@@ -60,7 +61,7 @@ void udp_input(
     }
 
     uint16_t dst_port = ntohs(hdr->dst_port);
-    if (!udp_is_open(&nm_connect, dst_port))
+    if (!port_is_open(&nm_connect, dst_port, 0))
     {
         return;
     }
@@ -95,7 +96,12 @@ void udp_input(
     }
     puts("\n");
 }
-int udp_open(NMv1_connect *cnct, uint16_t port)
+
+/*
+    mod == 0 : UDP line
+    mod == 1 : TCP line
+*/
+int port_open(NMv1_connect *cnct, uint16_t port, uint8_t mod)
 {
     if (cnct == NULL ||
         port == 0)
@@ -103,17 +109,24 @@ int udp_open(NMv1_connect *cnct, uint16_t port)
         return -1;
     }
 
+    uint16_t *table = cnct->mmg_udp_port;
+
+    if (mod == 1)
+    {
+        table = cnct->mmg_tcp_port;
+    }
+
     int slot = -1;
 
     for (int i = 0; i < NETWORK_PORT_SIZE; i++)
     {
-        if (cnct->mmg_port[i] == port)
+        if (table[i] == port)
         {
             return -1;
         }
 
         if (slot == -1 &&
-            cnct->mmg_port[i] == 0)
+            table[i] == 0)
         {
             slot = i;
         }
@@ -124,11 +137,11 @@ int udp_open(NMv1_connect *cnct, uint16_t port)
         return -1;
     }
 
-    cnct->mmg_port[slot] = port;
+    table[slot] = port;
     return 0;
 }
 
-int udp_close(NMv1_connect *cnct, uint16_t port)
+int port_close(NMv1_connect *cnct, uint16_t port, uint8_t mod)
 {
     if (cnct == NULL ||
         port == 0)
@@ -136,11 +149,18 @@ int udp_close(NMv1_connect *cnct, uint16_t port)
         return -1;
     }
 
+    uint16_t *table = cnct->mmg_udp_port;
+
+    if (mod == 1)
+    {
+        table = cnct->mmg_tcp_port;
+    }
+
     for (int i = 0; i < NETWORK_PORT_SIZE; i++)
     {
-        if (cnct->mmg_port[i] == port)
+        if (table[i] == port)
         {
-            cnct->mmg_port[i] = 0;
+            table[i] = 0;
             return 0;
         }
     }
@@ -148,7 +168,7 @@ int udp_close(NMv1_connect *cnct, uint16_t port)
     return -1;
 }
 
-uint8_t udp_is_open(NMv1_connect *cnct, uint16_t port)
+uint8_t port_is_open(NMv1_connect *cnct, uint16_t port, uint8_t mod)
 {
     if (cnct == NULL ||
         port == 0)
@@ -156,9 +176,16 @@ uint8_t udp_is_open(NMv1_connect *cnct, uint16_t port)
         return 0;
     }
 
+    uint16_t *table = cnct->mmg_udp_port;
+
+    if (mod == 1)
+    {
+        table = cnct->mmg_tcp_port;
+    }
+
     for (int i = 0; i < NETWORK_PORT_SIZE; i++)
     {
-        if (cnct->mmg_port[i] == port)
+        if (table[i] == port)
         {
             return 1;
         }

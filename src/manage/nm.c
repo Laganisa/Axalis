@@ -147,16 +147,20 @@ void nm_init(void)
     }
 
     nm_connect.is_dst[0] = 1;
+
     for (int i = 0; i < NETWORK_CACHE_SIZE; i++)
     {
         nm_connect.is_alloc[i] = 0;
         nm_connect.payload_len[i] = 0;
         nm_connect.payload_type[i] = 0;
     }
+
     for (int i = 0; i < NETWORK_PORT_SIZE; i++)
     {
-        nm_connect.mmg_port[i] = 0;
+        nm_connect.mmg_udp_port[i] = 0;
+        nm_connect.mmg_tcp_port[i] = 0;
     }
+
     nm_connect.last_rx_id = 0;
     nm_connect.has_rx_packet = FALSE;
 
@@ -172,7 +176,7 @@ void nm_init(void)
 */
 void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
 {
-    enter("nm_cap");
+    // enter("nm_cap");
 
     static packet_buf_t pkt;
 
@@ -268,7 +272,7 @@ static void nm_requeue_rx_descriptor(struct virtq_used_elem *elem)
 
 uint64_t nm_discap()
 {
-    enter("nm_discap");
+    // enter("nm_discap");
 
     /* 네트워크에서 받은 패킷을 Network Manager로 전달 */
     if (rx_queue.used->idx == last_rx_used_idx)

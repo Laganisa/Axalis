@@ -67,7 +67,8 @@ typedef struct NMv1_connect
     uint8_t has_rx_packet;
 
     // 포트 관리
-    uint16_t mmg_port[NETWORK_PORT_SIZE];
+    uint16_t mmg_udp_port[NETWORK_PORT_SIZE];
+    uint16_t mmg_tcp_port[NETWORK_PORT_SIZE];
 
 } NMv1_connect;
 
@@ -78,6 +79,7 @@ uint64_t nm_discap();
 uint8_t nm_init_device_mac(uint64_t net_base);
 uint8_t nm_get_mac_address(uint8_t mac[6]);
 void nm_init(void);
+
 uint8_t nm_queue(NMv1_connect *queue, uint8_t cmd, uint8_t val); // 송신용도
 
 // 송신 용도
