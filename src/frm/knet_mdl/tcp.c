@@ -53,8 +53,6 @@ uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const void *seg, uint16_
 
 static tcb_t tcp_conn; // 내 수첩
 
-void tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
-
 int tcp_listen(uint16_t port)
 {
     if (port == 0 ||
@@ -73,6 +71,44 @@ int tcp_listen(uint16_t port)
     return 0;
 }
 
+static void tcp_established(
+    netif_t *nif,
+    uint32_t seq,
+    uint32_t ack,
+    uint8_t flags,
+    const uint8_t *data,
+    uint16_t data_len)
+{
+
+    if (flags & RST)
+    {
+        tcp_conn.state = TCP_LISTEN;
+        return;
+    }
+    if (!(flags & ACK))
+    {
+        return;
+    }
+    if (ack > tcp_conn.snd_una && ack <= tcp_conn.snd_nxt)
+    {
+        tcp_conn.snd_una = ack;
+    }
+    if (data_len == 0)
+    {
+        return;
+    }
+    if (seq != tcp_conn.rcv_nxt)
+    {
+        tcp_send(nif, &tcp_conn, ACK, NULL, 0);
+        return;
+    }
+
+    tcp_conn.rcv_nxt += data_len;
+    tcp_send(nif, &tcp_conn, ACK | PSH, data, data_len);
+    tcp_conn.snd_nxt += data_len;
+    return;
+}
+
 void tcp_input(
     netif_t *nif,
     const ipv4_hdr_t *ip,
@@ -86,21 +122,17 @@ void tcp_input(
         seg == NULL ||
         len < sizeof(tcp_hdr_t))
     {
-        log("if (nif == NULL || ip == NULL || seg == NULL || len < sizeof(tcp_hdr_t)) ");
         return;
     }
 
     const tcp_hdr_t *hdr = (const tcp_hdr_t *)seg;
     uint16_t header_len = (hdr->data_off >> 4) * 4;
 
-    flow(1);
-
     if (header_len < sizeof(tcp_hdr_t) ||
         header_len > len ||
         tcp_checksum(ip->src_ip, ip->dst_ip, seg, len) != 0 ||
         ntohs(hdr->dst_port) != tcp_conn.local_port)
     {
-        log("if (header_len < sizeof(tcp_hdr_t) || header_len > len || tcp_checksum(ip->src_ip, ip->dst_ip, seg, len) != 0 || ntohs(hdr->dst_port) != tcp_conn.local_port) ");
         return;
     }
 
@@ -108,27 +140,6 @@ void tcp_input(
     uint16_t src_port = ntohs(hdr->src_port);
     uint32_t seq = tcp_ntohl(hdr->seq);
     uint32_t ack = tcp_ntohl(hdr->ack);
-
-    puts("TCP RX\n");
-
-    if (header_len < sizeof(tcp_hdr_t) ||
-        header_len > len)
-    {
-        puts("TCP drop: len\n");
-        return;
-    }
-
-    if (tcp_checksum(ip->src_ip, ip->dst_ip, seg, len) != 0)
-    {
-        puts("TCP drop: checksum\n");
-        return;
-    }
-
-    if (ntohs(hdr->dst_port) != tcp_conn.local_port)
-    {
-        puts("TCP drop: port\n");
-        return;
-    }
 
     switch (tcp_conn.state)
     {
@@ -174,7 +185,8 @@ void tcp_input(
             puts("TCP ESTABLISHED\n");
         }
         break;
-
+    case TCP_ESTABLISHED:
+        tcp_established(nif, seq, ack, flags, seg + header_len, len - header_len);
     default:
         break;
     }
