@@ -80,12 +80,12 @@ static void tcp_established(
     uint16_t data_len)
 {
 
-    if (flags & RST)
+    if (flags & TCP_RST)
     {
         tcp_conn.state = TCP_LISTEN;
         return;
     }
-    if (!(flags & ACK))
+    if (!(flags & TCP_ACK))
     {
         return;
     }
@@ -93,20 +93,49 @@ static void tcp_established(
     {
         tcp_conn.snd_una = ack;
     }
-    if (data_len == 0)
+    if (data_len == 0 && !(flags & TCP_FIN))
     {
         return;
     }
     if (seq != tcp_conn.rcv_nxt)
     {
-        tcp_send(nif, &tcp_conn, ACK, NULL, 0);
+        tcp_send(nif, &tcp_conn, TCP_ACK, NULL, 0);
         return;
     }
 
-    tcp_conn.rcv_nxt += data_len;
-    tcp_send(nif, &tcp_conn, ACK | PSH, data, data_len);
-    tcp_conn.snd_nxt += data_len;
+    if (data_len > 0)
+    {
+        // 에코
+        tcp_conn.rcv_nxt += data_len;
+        tcp_send(nif, &tcp_conn, TCP_ACK | TCP_PSH, data, data_len);
+        tcp_conn.snd_nxt += data_len;
+    }
+
+    if (flags & TCP_FIN)
+    {
+        tcp_conn.rcv_nxt += 1;
+        tcp_send(nif, &tcp_conn, TCP_ACK | TCP_FIN, NULL, 0);
+        tcp_conn.snd_nxt += 1;
+        tcp_conn.state = TCP_LAST_ACK;
+    }
+
     return;
+}
+
+static void tcp_last_ack(
+    uint32_t ack, uint8_t flags)
+{
+    if (!(flags & TCP_ACK))
+    {
+        return;
+    }
+
+    if (ack != tcp_conn.snd_nxt)
+    {
+        return;
+    }
+
+    tcp_conn.state = TCP_LISTEN;
 }
 
 void tcp_input(
@@ -144,9 +173,9 @@ void tcp_input(
     switch (tcp_conn.state)
     {
     case TCP_LISTEN:
-        if (!(flags & SYN) ||
-            (flags & ACK) ||
-            (flags & RST))
+        if (!(flags & TCP_SYN) ||
+            (flags & TCP_ACK) ||
+            (flags & TCP_RST))
         {
             break;
         }
@@ -158,25 +187,25 @@ void tcp_input(
         tcp_conn.snd_una = tcp_conn.iss;
         tcp_conn.snd_nxt = tcp_conn.iss + 1;
         tcp_conn.state = TCP_SYN_RCVD;
-        tcp_send(nif, &tcp_conn, SYN | ACK, NULL, 0);
+        tcp_send(nif, &tcp_conn, TCP_SYN | TCP_ACK, NULL, 0);
         puts("TCP SYN_RCVD\n");
         break;
 
     case TCP_SYN_RCVD:
-        if (flags & RST)
+        if (flags & TCP_RST)
         {
             tcp_conn.state = TCP_LISTEN;
             break;
         }
 
-        if ((flags & SYN) &&
+        if ((flags & TCP_SYN) &&
             seq + 1 == tcp_conn.rcv_nxt)
         {
-            tcp_send(nif, &tcp_conn, SYN | ACK, NULL, 0);
+            tcp_send(nif, &tcp_conn, TCP_SYN | TCP_ACK, NULL, 0);
             break;
         }
 
-        if ((flags & ACK) &&
+        if ((flags & TCP_ACK) &&
             seq == tcp_conn.rcv_nxt &&
             ack == tcp_conn.snd_nxt)
         {
@@ -186,7 +215,13 @@ void tcp_input(
         }
         break;
     case TCP_ESTABLISHED:
-        tcp_established(nif, seq, ack, flags, seg + header_len, len - header_len);
+        tcp_established(
+            nif, seq, ack, flags,
+            seg + header_len, len - header_len);
+        break;
+    case TCP_LAST_ACK:
+        tcp_last_ack(ack, flags);
+        break;
     default:
         break;
     }
@@ -217,7 +252,7 @@ void tcp_send(
 
     hdr->src_port = htons(tcb->local_port);
     hdr->dst_port = htons(tcb->remote_port);
-    if (flags & SYN)
+    if (flags & TCP_SYN)
     {
         hdr->seq = tcp_htonl(tcb->iss);
     }

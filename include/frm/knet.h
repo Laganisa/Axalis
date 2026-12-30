@@ -133,11 +133,11 @@ void udp_input(
 
 enum tcp_flag
 {
-    FIN = 0x01,
-    SYN = 0x02,
-    RST = 0x04,
-    PSH = 0x08,
-    ACK = 0x10,
+    TCP_FIN = 0x01,
+    TCP_SYN = 0x02,
+    TCP_RST = 0x04,
+    TCP_PSH = 0x08,
+    TCP_ACK = 0x10,
 };
 
 typedef enum
@@ -145,7 +145,9 @@ typedef enum
     TCP_CLOSED,
     TCP_LISTEN,
     TCP_SYN_RCVD,
-    TCP_ESTABLISHED
+    TCP_ESTABLISHED,
+    TCP_CLOSE_WAIT,
+    TCP_LAST_ACK
 } tcp_state_t;
 
 typedef struct __attribute__((packed))
