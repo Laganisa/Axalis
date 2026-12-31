@@ -181,7 +181,7 @@ uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const void *seg, uint16_
 int tcp_listen(uint16_t port);
 void tcp_input(netif_t *nif, const ipv4_hdr_t *ip, const uint8_t *seg, uint16_t len);
 void tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
-
+void tcp_timer(uint64_t now);
 #pragma endregion
 
 void knet(void);

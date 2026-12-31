@@ -4,7 +4,18 @@
 #include "global/_io.h"
 #include "tools/_asm.h"
 
-static inline uint32_t tcp_htonl(uint32_t value)
+static netif_t *rtx_nif;      // 포인터 (8바이트)
+static uint8_t rtx_buf[1460]; // 1460바이트
+static uint16_t rtx_len;      // 0 ~ 1460
+static uint32_t rtx_seq;      // TCP 번호는 32비트
+static uint8_t rtx_flags;     // TCP 플래그
+static uint8_t rtx_count;     // 재전송 횟수
+static uint64_t rtx_tick;     // system_tick과 같은 타입
+
+extern uint64_t system_tick;
+
+static inline uint32_t
+tcp_htonl(uint32_t value)
 {
     return __builtin_bswap32(value);
 }
@@ -71,6 +82,29 @@ int tcp_listen(uint16_t port)
     return 0;
 }
 
+static void tcp_send_reliable(netif_t *nif, uint8_t flags, const void *data, uint16_t len)
+{
+
+    if (len > sizeof(rtx_buf))
+    {
+        return;
+    }
+
+    rtx_nif = nif;
+    rtx_flags = flags;
+    rtx_len = len;
+    rtx_seq = tcp_conn.snd_nxt;
+    rtx_tick = system_tick;
+    rtx_count = 0;
+
+    if (len > 0)
+    {
+        memcpy(rtx_buf, data, len);
+    }
+
+    tcp_send(nif, &tcp_conn, flags, data, len);
+}
+
 static void tcp_established(
     netif_t *nif,
     uint32_t seq,
@@ -93,6 +127,12 @@ static void tcp_established(
     {
         tcp_conn.snd_una = ack;
     }
+
+    if (tcp_conn.snd_una != tcp_conn.snd_nxt)
+    {
+        return; // 앞에 보낸 게 아직 확인 안 됨
+    }
+
     if (data_len == 0 && !(flags & TCP_FIN))
     {
         return;
@@ -103,23 +143,24 @@ static void tcp_established(
         return;
     }
 
+    uint8_t out = TCP_ACK;
+    uint32_t used = data_len;
+
     if (data_len > 0)
     {
-        // 에코
-        tcp_conn.rcv_nxt += data_len;
-        tcp_send(nif, &tcp_conn, TCP_ACK | TCP_PSH, data, data_len);
-        tcp_conn.snd_nxt += data_len;
+        out |= TCP_PSH;
     }
 
     if (flags & TCP_FIN)
     {
-        tcp_conn.rcv_nxt += 1;
-        tcp_send(nif, &tcp_conn, TCP_ACK | TCP_FIN, NULL, 0);
-        tcp_conn.snd_nxt += 1;
+        out |= TCP_FIN;
+        used += 1;
         tcp_conn.state = TCP_LAST_ACK;
     }
 
-    return;
+    tcp_conn.rcv_nxt += used;
+    tcp_send_reliable(nif, out, data, data_len);
+    tcp_conn.snd_nxt += used;
 }
 
 static void tcp_last_ack(
@@ -136,6 +177,7 @@ static void tcp_last_ack(
     }
 
     tcp_conn.state = TCP_LISTEN;
+    tcp_conn.snd_una = ack;
 }
 
 static void tcp_send_rst(
@@ -176,6 +218,39 @@ static void tcp_send_rst(
 
         tcp_send(nif, &temp, TCP_RST | TCP_ACK, NULL, 0);
     }
+}
+
+void tcp_timer(uint64_t now)
+{
+    if (tcp_conn.state == TCP_LISTEN ||
+        tcp_conn.state == TCP_CLOSED)
+    {
+        return;
+    }
+
+    if (tcp_conn.snd_una == tcp_conn.snd_nxt)
+    {
+        return;
+    }
+
+    if (now - rtx_tick < 2)
+    {
+        return;
+    }
+
+    if (rtx_count >= 5)
+    {
+        tcp_send(rtx_nif, &tcp_conn, TCP_RST | TCP_ACK, NULL, 0);
+        tcp_conn.state = TCP_LISTEN;
+        return;
+    }
+
+    tcb_t temp = tcp_conn;
+    temp.snd_nxt = rtx_seq;
+    tcp_send(rtx_nif, &temp, rtx_flags, rtx_buf, rtx_len);
+
+    rtx_tick = now;
+    rtx_count++;
 }
 
 void tcp_input(
@@ -229,9 +304,13 @@ void tcp_input(
         (ip->src_ip != tcp_conn.remote_ip ||
          src_port != tcp_conn.remote_port))
     {
-        tcp_send_rst(
-            nif, ip->src_ip, src_port, dst_port,
-            seq, ack, flags, len - header_len);
+        if (!(flags & TCP_RST))
+        {
+            tcp_send_rst(
+                nif, ip->src_ip, src_port, dst_port,
+                seq, ack, flags, len - header_len);
+        }
+
         return;
     }
 
@@ -252,7 +331,7 @@ void tcp_input(
         tcp_conn.snd_una = tcp_conn.iss;
         tcp_conn.snd_nxt = tcp_conn.iss + 1;
         tcp_conn.state = TCP_SYN_RCVD;
-        tcp_send(nif, &tcp_conn, TCP_SYN | TCP_ACK, NULL, 0);
+        tcp_send_reliable(nif, TCP_SYN | TCP_ACK, NULL, 0);
         puts("TCP SYN_RCVD\n");
         break;
 

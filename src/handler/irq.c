@@ -17,7 +17,7 @@ extern uint32_t g_virtio_gpu_irq;
 extern uint32_t g_virtio_blk_irq;
 
 // 시스템 타이머: 두 타이머 인터럽트 간의 시간을 tick으로 나타낸거
-static uint64_t system_tick = 0;
+uint64_t system_tick = 0;
 
 pcb_t *current_proc = 0;
 
@@ -50,6 +50,10 @@ void irq_handler_main(pcb_t *proc)
 
         GIC_CPU_EOI = iar;
 
+        system_tick++;
+
+        tcp_timer(system_tick);
+
         _proc(current_proc);
     }
     else if (vhid_irq_handle(irq_nr))
@@ -81,6 +85,7 @@ void irq_handler_main(pcb_t *proc)
 
         _proc(proc);
     }
+    // 그래픽 인터럽트
     else if (irq_nr == g_virtio_gpu_irq)
     {
         virtio_gpu_irq_handle();
@@ -89,6 +94,7 @@ void irq_handler_main(pcb_t *proc)
 
         _proc(proc);
     }
+    // 블럭 인터럽트
     else if (irq_nr == g_virtio_blk_irq)
     {
         log("blk");
