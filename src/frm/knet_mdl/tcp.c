@@ -138,13 +138,52 @@ static void tcp_last_ack(
     tcp_conn.state = TCP_LISTEN;
 }
 
+static void tcp_send_rst(
+    netif_t *nif,
+    uint32_t remote_ip,
+    uint16_t remote_port,
+    uint16_t local_port,
+    uint32_t seq,
+    uint32_t ack,
+    uint8_t flags,
+    uint16_t data_len)
+{
+    tcb_t temp = {0};
+
+    temp.remote_ip = remote_ip;
+    temp.remote_port = remote_port;
+    temp.local_port = local_port;
+
+    if (flags & TCP_ACK)
+    {
+        temp.snd_nxt = ack;
+        tcp_send(nif, &temp, TCP_RST, NULL, 0);
+    }
+    else
+    {
+        temp.rcv_nxt = seq + data_len;
+
+        // 6. SYN 있으면 +1, FIN 있으면 +1
+
+        if (flags & TCP_SYN)
+        {
+            temp.rcv_nxt += 1;
+        }
+        if (flags & TCP_FIN)
+        {
+            temp.rcv_nxt += 1;
+        }
+
+        tcp_send(nif, &temp, TCP_RST | TCP_ACK, NULL, 0);
+    }
+}
+
 void tcp_input(
     netif_t *nif,
     const ipv4_hdr_t *ip,
     const uint8_t *seg,
     uint16_t len)
 {
-    enter("tcp_input");
 
     if (nif == NULL ||
         ip == NULL ||
@@ -159,8 +198,7 @@ void tcp_input(
 
     if (header_len < sizeof(tcp_hdr_t) ||
         header_len > len ||
-        tcp_checksum(ip->src_ip, ip->dst_ip, seg, len) != 0 ||
-        ntohs(hdr->dst_port) != tcp_conn.local_port)
+        tcp_checksum(ip->src_ip, ip->dst_ip, seg, len) != 0)
     {
         return;
     }
@@ -169,6 +207,33 @@ void tcp_input(
     uint16_t src_port = ntohs(hdr->src_port);
     uint32_t seq = tcp_ntohl(hdr->seq);
     uint32_t ack = tcp_ntohl(hdr->ack);
+
+    uint16_t dst_port = ntohs(hdr->dst_port);
+
+    if (!port_is_open(&nm_connect, dst_port, 1)) // 반환값 의미 확인
+    {
+        if (!(flags & TCP_RST))
+        {
+            tcp_send_rst(nif, ip->src_ip, src_port, dst_port,
+                         seq, ack, flags, len - header_len);
+        }
+        return;
+    }
+
+    if (dst_port != tcp_conn.local_port)
+    {
+        return;
+    }
+
+    if (tcp_conn.state != TCP_LISTEN &&
+        (ip->src_ip != tcp_conn.remote_ip ||
+         src_port != tcp_conn.remote_port))
+    {
+        tcp_send_rst(
+            nif, ip->src_ip, src_port, dst_port,
+            seq, ack, flags, len - header_len);
+        return;
+    }
 
     switch (tcp_conn.state)
     {
