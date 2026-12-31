@@ -4,14 +4,6 @@
 #include "global/_io.h"
 #include "tools/_asm.h"
 
-static netif_t *rtx_nif;      // 포인터 (8바이트)
-static uint8_t rtx_buf[1460]; // 1460바이트
-static uint16_t rtx_len;      // 0 ~ 1460
-static uint32_t rtx_seq;      // TCP 번호는 32비트
-static uint8_t rtx_flags;     // TCP 플래그
-static uint8_t rtx_count;     // 재전송 횟수
-static uint64_t rtx_tick;     // system_tick과 같은 타입
-
 extern uint64_t system_tick;
 
 static inline uint32_t
@@ -62,73 +54,105 @@ uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const void *seg, uint16_
     return htons((uint16_t)~sum);
 }
 
-static tcb_t tcp_conn; // 내 수첩
+static tcb_t tcp_conns[TCP_MAX_CONN];
+
+static tcb_t *tcp_find(
+    uint32_t remote_ip,
+    uint16_t remote_port,
+    uint16_t local_port)
+{
+    for (uint8_t i = 0; i < TCP_MAX_CONN; i++)
+    {
+        tcb_t *tcb = &tcp_conns[i];
+        if (tcb->state != TCP_CLOSED &&
+            tcb->remote_ip == remote_ip &&
+            tcb->remote_port == remote_port &&
+            tcb->local_port == local_port)
+        {
+            return tcb;
+        }
+    }
+
+    return NULL;
+}
+
+static tcb_t *tcp_alloc(void)
+{
+    for (uint8_t i = 0; i < TCP_MAX_CONN; i++)
+    {
+        tcb_t *tcb = &tcp_conns[i];
+        if (tcb->state == TCP_CLOSED)
+        {
+            memset(tcb, 0, sizeof(*tcb));
+            return tcb;
+        }
+    }
+
+    return NULL;
+}
 
 int tcp_listen(uint16_t port)
 {
-    if (port == 0 ||
-        tcp_conn.state != TCP_CLOSED)
+    if (port == 0)
     {
         return -1;
     }
 
-    if (port_open(&nm_connect, port, 1) != 0)
-    {
-        return -1;
-    }
-
-    tcp_conn.local_port = port;
-    tcp_conn.state = TCP_LISTEN;
-    return 0;
+    return port_open(&nm_connect, port, 1);
 }
 
-static void tcp_send_reliable(netif_t *nif, uint8_t flags, const void *data, uint16_t len)
+static void tcp_send_reliable(
+    netif_t *nif,
+    tcb_t *tcb,
+    uint8_t flags,
+    const void *data,
+    uint16_t len)
 {
-
-    if (len > sizeof(rtx_buf))
+    if (tcb == NULL ||
+        len > sizeof(tcb->rtx_buf))
     {
         return;
     }
 
-    rtx_nif = nif;
-    rtx_flags = flags;
-    rtx_len = len;
-    rtx_seq = tcp_conn.snd_nxt;
-    rtx_tick = system_tick;
-    rtx_count = 0;
+    tcb->rtx_nif = nif;
+    tcb->rtx_flags = flags;
+    tcb->rtx_len = len;
+    tcb->rtx_seq = tcb->snd_nxt;
+    tcb->rtx_tick = system_tick;
+    tcb->rtx_count = 0;
 
     if (len > 0)
     {
-        memcpy(rtx_buf, data, len);
+        memcpy(tcb->rtx_buf, data, len);
     }
 
-    tcp_send(nif, &tcp_conn, flags, data, len);
+    tcp_send(nif, tcb, flags, data, len);
 }
 
 static void tcp_established(
     netif_t *nif,
+    tcb_t *tcb,
     uint32_t seq,
     uint32_t ack,
     uint8_t flags,
     const uint8_t *data,
     uint16_t data_len)
 {
-
     if (flags & TCP_RST)
     {
-        tcp_conn.state = TCP_LISTEN;
+        tcb->state = TCP_CLOSED;
         return;
     }
     if (!(flags & TCP_ACK))
     {
         return;
     }
-    if (ack > tcp_conn.snd_una && ack <= tcp_conn.snd_nxt)
+    if (ack > tcb->snd_una && ack <= tcb->snd_nxt)
     {
-        tcp_conn.snd_una = ack;
+        tcb->snd_una = ack;
     }
 
-    if (tcp_conn.snd_una != tcp_conn.snd_nxt)
+    if (tcb->snd_una != tcb->snd_nxt)
     {
         return; // 앞에 보낸 게 아직 확인 안 됨
     }
@@ -137,9 +161,9 @@ static void tcp_established(
     {
         return;
     }
-    if (seq != tcp_conn.rcv_nxt)
+    if (seq != tcb->rcv_nxt)
     {
-        tcp_send(nif, &tcp_conn, TCP_ACK, NULL, 0);
+        tcp_send(nif, tcb, TCP_ACK, NULL, 0);
         return;
     }
 
@@ -155,29 +179,37 @@ static void tcp_established(
     {
         out |= TCP_FIN;
         used += 1;
-        tcp_conn.state = TCP_LAST_ACK;
+        tcb->state = TCP_LAST_ACK;
     }
 
-    tcp_conn.rcv_nxt += used;
-    tcp_send_reliable(nif, out, data, data_len);
-    tcp_conn.snd_nxt += used;
+    tcb->rcv_nxt += used;
+    tcp_send_reliable(nif, tcb, out, data, data_len);
+    tcb->snd_nxt += used;
 }
 
 static void tcp_last_ack(
-    uint32_t ack, uint8_t flags)
+    tcb_t *tcb,
+    uint32_t ack,
+    uint8_t flags)
 {
+    if (flags & TCP_RST)
+    {
+        tcb->state = TCP_CLOSED;
+        return;
+    }
+
     if (!(flags & TCP_ACK))
     {
         return;
     }
 
-    if (ack != tcp_conn.snd_nxt)
+    if (ack != tcb->snd_nxt)
     {
         return;
     }
 
-    tcp_conn.state = TCP_LISTEN;
-    tcp_conn.snd_una = ack;
+    tcb->state = TCP_CLOSED;
+    tcb->snd_una = ack;
 }
 
 static void tcp_send_rst(
@@ -190,67 +222,93 @@ static void tcp_send_rst(
     uint8_t flags,
     uint16_t data_len)
 {
-    tcb_t temp = {0};
-
-    temp.remote_ip = remote_ip;
-    temp.remote_port = remote_port;
-    temp.local_port = local_port;
+    tcp_hdr_t reset = {0};
+    uint8_t reset_flags;
 
     if (flags & TCP_ACK)
     {
-        temp.snd_nxt = ack;
-        tcp_send(nif, &temp, TCP_RST, NULL, 0);
+        reset.seq = tcp_htonl(ack);
+        reset_flags = TCP_RST;
     }
     else
     {
-        temp.rcv_nxt = seq + data_len;
-
-        // 6. SYN 있으면 +1, FIN 있으면 +1
-
+        uint32_t next_seq = seq + data_len;
         if (flags & TCP_SYN)
         {
-            temp.rcv_nxt += 1;
+            next_seq++;
         }
         if (flags & TCP_FIN)
         {
-            temp.rcv_nxt += 1;
+            next_seq++;
         }
 
-        tcp_send(nif, &temp, TCP_RST | TCP_ACK, NULL, 0);
+        reset.ack = tcp_htonl(next_seq);
+        reset_flags = TCP_RST | TCP_ACK;
     }
+
+    reset.src_port = htons(local_port);
+    reset.dst_port = htons(remote_port);
+    reset.data_off = 5 << 4;
+    reset.flag = reset_flags;
+    reset.checksum = tcp_checksum(
+        nif->ip_addr,
+        remote_ip,
+        &reset,
+        sizeof(reset));
+
+    (void)ipv4_output(
+        nif,
+        remote_ip,
+        6,
+        &reset,
+        sizeof(reset));
 }
 
 void tcp_timer(uint64_t now)
 {
-    if (tcp_conn.state == TCP_LISTEN ||
-        tcp_conn.state == TCP_CLOSED)
+    for (uint8_t i = 0; i < TCP_MAX_CONN; i++)
     {
-        return;
+        tcb_t *tcb = &tcp_conns[i];
+        if (tcb->state == TCP_CLOSED)
+        {
+            continue;
+        }
+
+        if (tcb->snd_una == tcb->snd_nxt)
+        {
+            continue;
+        }
+
+        if (now - tcb->rtx_tick < 2)
+        {
+            continue;
+        }
+
+        if (tcb->rtx_count >= 5)
+        {
+            tcp_send(
+                tcb->rtx_nif,
+                tcb,
+                TCP_RST | TCP_ACK,
+                NULL,
+                0);
+            tcb->state = TCP_CLOSED;
+            continue;
+        }
+
+        uint32_t saved_snd_nxt = tcb->snd_nxt;
+        tcb->snd_nxt = tcb->rtx_seq;
+        tcp_send(
+            tcb->rtx_nif,
+            tcb,
+            tcb->rtx_flags,
+            tcb->rtx_buf,
+            tcb->rtx_len);
+        tcb->snd_nxt = saved_snd_nxt;
+
+        tcb->rtx_tick = now;
+        tcb->rtx_count++;
     }
-
-    if (tcp_conn.snd_una == tcp_conn.snd_nxt)
-    {
-        return;
-    }
-
-    if (now - rtx_tick < 2)
-    {
-        return;
-    }
-
-    if (rtx_count >= 5)
-    {
-        tcp_send(rtx_nif, &tcp_conn, TCP_RST | TCP_ACK, NULL, 0);
-        tcp_conn.state = TCP_LISTEN;
-        return;
-    }
-
-    tcb_t temp = tcp_conn;
-    temp.snd_nxt = rtx_seq;
-    tcp_send(rtx_nif, &temp, rtx_flags, rtx_buf, rtx_len);
-
-    rtx_tick = now;
-    rtx_count++;
 }
 
 void tcp_input(
@@ -295,76 +353,85 @@ void tcp_input(
         return;
     }
 
-    if (dst_port != tcp_conn.local_port)
+    tcb_t *tcb = tcp_find(ip->src_ip, src_port, dst_port);
+    if (tcb == NULL)
     {
-        return;
-    }
+        if (flags == TCP_SYN)
+        {
+            tcb = tcp_alloc();
+            if (tcb != NULL)
+            {
+                tcb->remote_ip = ip->src_ip;
+                tcb->remote_port = src_port;
+                tcb->local_port = dst_port;
+                tcb->rcv_nxt = seq + 1;
+                tcb->iss = 1000;
+                tcb->snd_una = tcb->iss;
+                tcb->snd_nxt = tcb->iss + 1;
+                tcb->state = TCP_SYN_RCVD;
+                tcp_send_reliable(
+                    nif,
+                    tcb,
+                    TCP_SYN | TCP_ACK,
+                    NULL,
+                    0);
+                puts("TCP SYN_RCVD\n");
+                return;
+            }
+        }
 
-    if (tcp_conn.state != TCP_LISTEN &&
-        (ip->src_ip != tcp_conn.remote_ip ||
-         src_port != tcp_conn.remote_port))
-    {
         if (!(flags & TCP_RST))
         {
             tcp_send_rst(
-                nif, ip->src_ip, src_port, dst_port,
-                seq, ack, flags, len - header_len);
+                nif,
+                ip->src_ip,
+                src_port,
+                dst_port,
+                seq,
+                ack,
+                flags,
+                len - header_len);
         }
-
         return;
     }
 
-    switch (tcp_conn.state)
+    switch (tcb->state)
     {
-    case TCP_LISTEN:
-        if (!(flags & TCP_SYN) ||
-            (flags & TCP_ACK) ||
-            (flags & TCP_RST))
-        {
-            break;
-        }
-
-        tcp_conn.remote_ip = ip->src_ip;
-        tcp_conn.remote_port = src_port;
-        tcp_conn.rcv_nxt = seq + 1;
-        tcp_conn.iss = 1000;
-        tcp_conn.snd_una = tcp_conn.iss;
-        tcp_conn.snd_nxt = tcp_conn.iss + 1;
-        tcp_conn.state = TCP_SYN_RCVD;
-        tcp_send_reliable(nif, TCP_SYN | TCP_ACK, NULL, 0);
-        puts("TCP SYN_RCVD\n");
-        break;
-
     case TCP_SYN_RCVD:
         if (flags & TCP_RST)
         {
-            tcp_conn.state = TCP_LISTEN;
+            tcb->state = TCP_CLOSED;
             break;
         }
 
         if ((flags & TCP_SYN) &&
-            seq + 1 == tcp_conn.rcv_nxt)
+            seq + 1 == tcb->rcv_nxt)
         {
-            tcp_send(nif, &tcp_conn, TCP_SYN | TCP_ACK, NULL, 0);
+            tcp_send_reliable(
+                nif,
+                tcb,
+                TCP_SYN | TCP_ACK,
+                NULL,
+                0);
             break;
         }
 
         if ((flags & TCP_ACK) &&
-            seq == tcp_conn.rcv_nxt &&
-            ack == tcp_conn.snd_nxt)
+            seq == tcb->rcv_nxt &&
+            ack == tcb->snd_nxt)
         {
-            tcp_conn.snd_una = ack;
-            tcp_conn.state = TCP_ESTABLISHED;
+            tcb->snd_una = ack;
+            tcb->state = TCP_ESTABLISHED;
             puts("TCP ESTABLISHED\n");
         }
         break;
     case TCP_ESTABLISHED:
         tcp_established(
-            nif, seq, ack, flags,
+            nif, tcb, seq, ack, flags,
             seg + header_len, len - header_len);
         break;
     case TCP_LAST_ACK:
-        tcp_last_ack(ack, flags);
+        tcp_last_ack(tcb, ack, flags);
         break;
     default:
         break;

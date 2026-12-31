@@ -131,6 +131,9 @@ void udp_input(
 
 #pragma region tcp
 
+#define TCP_MAX_CONN 4
+#define TCP_RTX_BUF_SIZE 1460
+
 enum tcp_flag
 {
     TCP_FIN = 0x01,
@@ -143,7 +146,6 @@ enum tcp_flag
 typedef enum
 {
     TCP_CLOSED,
-    TCP_LISTEN,
     TCP_SYN_RCVD,
     TCP_ESTABLISHED,
     TCP_CLOSE_WAIT,
@@ -175,6 +177,13 @@ typedef struct
     uint32_t snd_una;     // 4, 아직 확인 못 받은 첫 번호
     uint32_t snd_nxt;     // 4, 다음에 보낼 번호
     uint32_t rcv_nxt;     // 4, 다음에 받을 번호
+    netif_t *rtx_nif;
+    uint8_t rtx_buf[TCP_RTX_BUF_SIZE];
+    uint16_t rtx_len;
+    uint32_t rtx_seq;
+    uint8_t rtx_flags;
+    uint8_t rtx_count;
+    uint64_t rtx_tick;
 } tcb_t;
 
 uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const void *seg, uint16_t len);
