@@ -31,6 +31,10 @@ SECTIONS
         *(.bss.*)
         *(COMMON)
         . = ALIGN(16);
+        __irq_scratch_start = .;
+        . += 16;
+        __irq_scratch_end = .;
+        . = ALIGN(16);
         __kernel_bss_start = .;
         __mm_addr_start = .;
         . += 0x6000;

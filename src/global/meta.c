@@ -130,6 +130,7 @@ pcb_t *proc_turn(
     if (fil == NULL)
     {
         log("Direct executable file creation failed");
+        log("this : proc_turn: fm_create returned NULL");
         return NULL;
     }
 
@@ -137,6 +138,7 @@ pcb_t *proc_turn(
     if (written != sizeof(new_hdr))
     {
         dump("Direct executable header write failed", written);
+        log("this : proc_turn: executable header write failed");
         return NULL;
     }
 
@@ -189,6 +191,7 @@ static pcb_t *elf_load_image(
 
     if (!elf_valid_header(ehdr, image_size))
     {
+        log("this : elf_load_image: invalid ELF header");
         return 0;
     }
 
@@ -203,10 +206,12 @@ static pcb_t *elf_load_image(
         }
         if (phdr->p_filesz > phdr->p_memsz)
         {
+            log("this : elf_load_image: segment filesz exceeds memsz");
             return 0;
         }
         if (phdr->p_offset + phdr->p_filesz > image_size)
         {
+            log("this : elf_load_image: segment exceeds image bounds");
             return 0;
         }
         if (phdr->p_memsz == 0)
@@ -225,14 +230,27 @@ static pcb_t *elf_load_image(
 
     if (min_vaddr == (uint64_t)-1)
     {
+        log("this : elf_load_image: no loadable segments");
         return 0;
     }
 
     uint64_t process_size = INITIAL_PROC_SIZE << 10;
-    if (min_vaddr < TEMP_MM_USER_BASE ||
-        max_vaddr - min_vaddr > process_size ||
-        max_vaddr - TEMP_MM_USER_BASE > process_size)
+
+    if (min_vaddr < TEMP_MM_USER_BASE)
     {
+        log("this : elf_load_image: load address is below user base");
+        return 0;
+    }
+
+    if (max_vaddr - min_vaddr > process_size)
+    {
+        log("this : elf_load_image: image is larger than process size");
+        return 0;
+    }
+
+    if (max_vaddr - TEMP_MM_USER_BASE > process_size)
+    {
+        log("this : elf_load_image: image end is past process region");
         return 0;
     }
 
@@ -256,6 +274,7 @@ static pcb_t *elf_load_image(
 
     if (heap_start > heap_limit)
     {
+        log("this : elf_load_image: image leaves no valid heap range");
         return 0;
     }
 
@@ -277,6 +296,7 @@ static pcb_t *elf_load_image(
         if (segment_start > segment_limit ||
             phdr->p_memsz > segment_limit - segment_start)
         {
+            log("this : elf_load_image: load segment exceeds process memory");
             return 0;
         }
 
@@ -300,6 +320,7 @@ static pcb_t *elf_load_image(
         }
         if (end_page > TEMP_PROC_PAGE_COUNT)
         {
+            log("this : elf_load_image: segment page range exceeds process memory");
             return 0;
         }
         for (uint64_t page = first_page; page < end_page; page++)
@@ -327,6 +348,7 @@ static pcb_t *elf_load_image(
 
     if (ehdr->e_entry < min_vaddr)
     {
+        log("this : elf_load_image: entry point precedes load address");
         return 0;
     }
 
@@ -336,6 +358,7 @@ static pcb_t *elf_load_image(
     if (entry_offset >= process_size ||
         !(page_flags[entry_offset / TEMP_MM_PAGE_SIZE] & TEMP_MM_PAGE_EXEC))
     {
+        log("this : elf_load_image: entry point is not in an executable page");
         return 0;
     }
 
@@ -347,6 +370,7 @@ static pcb_t *elf_load_image(
             process_size,
             page_flags))
     {
+        log("this : elf_load_image: user MMU setup failed");
         return 0;
     }
 
@@ -370,6 +394,7 @@ static pcb_t *mata_exec_elf_file(
 {
     if (reco == NULL || obj == NULL || path == NULL)
     {
+        log("this : mata_exec_elf_file: null input argument");
         return NULL;
     }
 
@@ -377,39 +402,46 @@ static pcb_t *mata_exec_elf_file(
     if (file == NULL)
     {
         log("ELF file not found");
+        log("this : mata_exec_elf_file: fm_find returned NULL");
         return NULL;
     }
     if (file->lens < sizeof(elf_ehdr_t) || file->lens > MAX_FILE_SIZE)
     {
         dump("invalid ELF file length", file->lens);
+        log("this : mata_exec_elf_file: invalid ELF file length");
         return NULL;
     }
 
     uint8_t *image = (uint8_t *)fm_data_addr(reco, file);
     if (image == NULL)
     {
+        log("this : mata_exec_elf_file: fm_data_addr returned NULL");
         return NULL;
     }
     if (fm_dsk_ready() &&
         fm_read(reco, file, image, file->lens, 0) != file->lens)
     {
         log("ELF file read error");
+        log("this : mata_exec_elf_file: fm_read failed");
         return NULL;
     }
     if (!elf_valid_header((elf_ehdr_t *)image, file->lens))
     {
         log("invalid ELF file header");
+        log("this : mata_exec_elf_file: ELF header validation failed");
         return NULL;
     }
 
     pcb_t *proc = pm_create(obj, 0, parid, file->fid, argc, argv);
     if (proc == NULL)
     {
+        log("this : mata_exec_elf_file: pm_create returned NULL");
         return NULL;
     }
 
     if (elf_load_image(proc, image, file->lens) == NULL)
     {
+        log("this : mata_exec_elf_file: elf_load_image returned NULL");
         pm_delete_proc(obj, proc);
         return NULL;
     }
@@ -434,6 +466,7 @@ pcb_t *mata_exec_file(
     if (file == 0)
     {
         log("file zero error");
+        log("this : mata_exec_file: fm_find returned NULL");
         return NULL;
     }
 
@@ -441,6 +474,7 @@ pcb_t *mata_exec_file(
         file->lens > MAX_FILE_SIZE)
     {
         dump("invalid executable length", file->lens);
+        log("this : mata_exec_file: invalid executable length");
         return NULL;
     }
 
@@ -450,6 +484,7 @@ pcb_t *mata_exec_file(
         fm_read(reco, file, hdr, file->lens, 0) != file->lens)
     {
         log("executable read error");
+        log("this : mata_exec_file: fm_read failed");
         return NULL;
     }
 
@@ -457,6 +492,7 @@ pcb_t *mata_exec_file(
     {
         dump("magic", hdr->magic);
         log("magic error");
+        log("this : mata_exec_file: executable magic mismatch");
         return NULL;
     }
 
@@ -472,11 +508,13 @@ pcb_t *mata_exec_file(
 
         if (proc == 0)
         {
+            log("this : mata_exec_file: pm_create returned NULL");
             return NULL;
         }
 
         if (elf_load_image(proc, ((uint8_t *)hdr) + sizeof(fm_exec_hdr_t), (uint32_t)hdr->image_size) == 0)
         {
+            log("this : mata_exec_file: elf_load_image returned NULL");
             pm_delete_proc(obj, proc);
             return NULL;
         }
@@ -484,6 +522,7 @@ pcb_t *mata_exec_file(
         return proc;
     }
 
+    log("this : mata_exec_file: unsupported executable mode");
     return NULL;
 }
 

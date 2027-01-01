@@ -202,6 +202,9 @@ void kernel_main(void)
         proc_dump("brdge proc", brdge_proc);
 
         current_proc = brdge_proc;
+
+        puts("A");
+
         _proc(brdge_proc);
     }
     // 컴파일러는 이제 직접 실행되지 않음

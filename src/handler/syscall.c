@@ -35,6 +35,9 @@ static uint64_t exit_call(
 
     put_hex(arg1);
 
+    reg_elr_el1();
+    reg_x8();
+
     pcb_t *current = get_current_proc_addr();
     if (!pm_terminate(pm_object, current))
     {
