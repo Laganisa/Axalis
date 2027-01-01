@@ -139,6 +139,84 @@ static void net_u32_to_ipv4(uint32_t ip, uint8_t bytes[4])
     bytes[3] = (uint8_t)(ip >> 24);
 }
 
+static void net_print_ipv4(uint32_t ip)
+{
+    uint8_t bytes[4];
+    net_u32_to_ipv4(ip, bytes);
+
+    for (uint8_t i = 0; i < 4; ++i)
+    {
+        if (i != 0)
+        {
+            wputs(".");
+        }
+        fput_uint(bytes[i]);
+    }
+}
+
+static const char *net_tcp_state_name(tcp_state_t state)
+{
+    switch (state)
+    {
+    case TCP_CLOSED:
+        return "CLOSED";
+    case TCP_LISTEN:
+        return "LISTEN";
+    case TCP_SYN_SENT:
+        return "SYN_SENT";
+    case TCP_SYN_RCVD:
+        return "SYN_RCVD";
+    case TCP_ESTABLISHED:
+        return "ESTABLISHED";
+    case TCP_FIN_WAIT_1:
+        return "FIN_WAIT_1";
+    case TCP_FIN_WAIT_2:
+        return "FIN_WAIT_2";
+    case TCP_CLOSE_WAIT:
+        return "CLOSE_WAIT";
+    case TCP_CLOSING:
+        return "CLOSING";
+    case TCP_LAST_ACK:
+        return "LAST_ACK";
+    case TCP_TIME_WAIT:
+        return "TIME_WAIT";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+static uint8_t net_tcp_print_info(void)
+{
+    wputs("idx state local-port remote-ip:port\n");
+    for (uint8_t idx = 0; idx < TCP_MAX_CONN; ++idx)
+    {
+        const tcb_t *tcb = tcp_get_connection(idx);
+        if (tcb == NULL)
+        {
+            kshputs_error("TCP connection table unavailable\n");
+            return FALSE;
+        }
+
+        fput_uint(idx);
+        wputs(" ");
+        wputs(net_tcp_state_name(tcb->state));
+        wputs(" ");
+        if (tcb->state == TCP_CLOSED)
+        {
+            wputs("- -\n");
+            continue;
+        }
+
+        fput_uint(tcb->local_port);
+        wputs(" ");
+        net_print_ipv4(tcb->remote_ip);
+        wputs(":");
+        fput_uint(tcb->remote_port);
+        wputs("\n");
+    }
+    return TRUE;
+}
+
 static uint64_t net_counter_read(void)
 {
     uint64_t counter;
@@ -445,11 +523,69 @@ uint8_t net_split(char **args)
     case SHELL_TCP_HASH:
         if (args[1] == NULL)
         {
-            kshputs_error("Syntax : net tcp {listen|ulsn|close} {port|idx}\n");
+            kshputs_error("Syntax : net tcp {cnct|lsn|ulsn|cls|info|tx|rst}\n");
             return ARGS_ERR;
         }
         switch (fnv1a_hash_64(args[1]))
         {
+        case SHELL_CNCT_HASH:
+        {
+            uint8_t dst_ip_bytes[4];
+            uint16_t dst_port;
+            if (args[2] == NULL ||
+                args[3] == NULL ||
+                args[4] != NULL ||
+                !net_parse_ipv4(args[2], dst_ip_bytes) ||
+                !net_parse_port(args[3], &dst_port))
+            {
+                kshputs_error("Syntax : net tcp cnct {ip} {port}\n");
+                return ARGS_ERR;
+            }
+
+            uint32_t dst_ip = net_ipv4_to_u32(dst_ip_bytes);
+            uint32_t next_hop = ipv4_next_hop(&knet_netif, dst_ip);
+            if (next_hop == 0)
+            {
+                kshputs_error("No route to host\n");
+                return COMM_ERR;
+            }
+
+            uint8_t next_hop_ip[4];
+            uint8_t next_hop_mac[6];
+            net_u32_to_ipv4(next_hop, next_hop_ip);
+            if (!knet_arp_lookup(next_hop_ip, next_hop_mac))
+            {
+                uint64_t frequency = net_counter_frequency();
+                if (frequency == 0)
+                {
+                    kshputs_error("System timer is unavailable\n");
+                    return COMM_ERR;
+                }
+                if (!knet_arp_request(next_hop_ip) ||
+                    !net_wait_for_arp(next_hop_ip, frequency / 10))
+                {
+                    kshputs_error("Request timed out while resolving ARP\n");
+                    return COMM_ERR;
+                }
+            }
+
+            int idx = tcp_connect(&knet_netif, dst_ip, dst_port);
+            if (idx < 0)
+            {
+                kshputs_error("TCP connection could not be started\n");
+                return COMM_ERR;
+            }
+
+            wputs("TCP connection ");
+            fput_uint((uint64_t)idx);
+            wputs(" connecting to ");
+            wputs(args[2]);
+            wputs(":");
+            fput_uint(dst_port);
+            wputs("\n");
+            return COMM_OK;
+        }
+
         case SHELL_LSN_HASH:
             if (args[1] == NULL ||
                 args[2] == NULL ||
@@ -512,7 +648,7 @@ uint8_t net_split(char **args)
             uint8_t idx;
             if (args[2] == NULL || args[3] != NULL)
             {
-                kshputs_error("Syntax : net tcp close {idx}\n");
+                kshputs_error("Syntax : net tcp cls {idx}\n");
                 return ARGS_ERR;
             }
             if (!net_parse_tcp_index(args[2], &idx))
@@ -532,8 +668,69 @@ uint8_t net_split(char **args)
             return COMM_OK;
         }
 
+        case SHELL_INFO_HASH:
+            if (args[2] != NULL)
+            {
+                kshputs_error("Syntax : net tcp info\n");
+                return ARGS_ERR;
+            }
+            return net_tcp_print_info() ? COMM_OK : COMM_ERR;
+
+        case SHELL_TX_HASH:
+        {
+            uint8_t idx;
+            if (args[2] == NULL ||
+                args[3] == NULL ||
+                args[4] != NULL ||
+                !net_parse_tcp_index(args[2], &idx))
+            {
+                kshputs_error("Syntax : net tcp tx {idx} {text}\n");
+                return ARGS_ERR;
+            }
+
+            size_t len = strlen(args[3]);
+            if (len == 0 || len > TCP_RTX_BUF_SIZE)
+            {
+                kshputs_error("TCP text length is out of range\n");
+                return ARGS_ERR;
+            }
+            if (tcp_send_index(idx, args[3], (uint16_t)len) != 0)
+            {
+                kshputs_error("TCP send failed; check connection state and pending ACK\n");
+                return COMM_ERR;
+            }
+
+            wputs("TCP data sent on connection ");
+            fput_uint(idx);
+            wputs("\n");
+            return COMM_OK;
+        }
+
+        case SHELL_RST_HASH:
+        {
+            uint8_t idx;
+            if (args[2] == NULL ||
+                args[3] != NULL ||
+                !net_parse_tcp_index(args[2], &idx))
+            {
+                kshputs_error("Syntax : net tcp rst {idx}\n");
+                return ARGS_ERR;
+            }
+            if (tcp_reset_index(idx) != 0)
+            {
+                kshputs_error("TCP reset failed\n");
+                return COMM_ERR;
+            }
+
+            wputs("TCP connection ");
+            fput_uint(idx);
+            wputs(" reset\n");
+            return COMM_OK;
+        }
+
         default:
-            break;
+            kshputs_error("Syntax : net tcp {cnct|lsn|ulsn|cls|info|tx|rst}\n");
+            return ARGS_ERR;
         }
 
     case SHELL_HELP_HASH:
@@ -545,9 +742,13 @@ uint8_t net_split(char **args)
         wputs("net arp {set|req} ...\n"
               "net ip ping {ip}\n"
               "net udp {tx|open|close} ...\n"
+              "net tcp cnct {ip} {port}\n"
               "net tcp lsn {port}\n"
               "net tcp ulsn {port}\n"
-              "net tcp close {idx}\n");
+              "net tcp cls {idx}\n"
+              "net tcp info\n"
+              "net tcp tx {idx} {text}\n"
+              "net tcp rst {idx}\n");
         return COMM_OK;
 
     default:

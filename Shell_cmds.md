@@ -108,14 +108,26 @@ help
 
 ## 네트워크
 
+`net tcp cnct {ip} {port}`
+> 원격 IPv4 주소와 포트로 연결을 시작하고, 할당된 슬롯 번호를 출력합니다.
+
 `net tcp lsn {port}`
 > TCP 포트에서 연결을 기다립니다.
 
 `net tcp ulsn {port}`
 > TCP 포트의 listen 상태를 해제합니다.
 
-`net tcp close {idx}`
+`net tcp cls {idx}`
 > 지정한 TCP 연결 슬롯의 종료를 요청합니다. 유효한 슬롯 번호는 0부터 시작합니다.
+
+`net tcp info`
+> TCP 연결 슬롯의 상태, 로컬 포트, 원격 IP와 포트를 표시합니다.
+
+`net tcp tx {idx} {text}`
+> ESTABLISHED 상태이고 이전 송신이 ACK된 연결 슬롯으로 텍스트를 보냅니다.
+
+`net tcp rst {idx}`
+> 지정한 TCP 연결 슬롯을 RST로 강제 종료합니다.
 
 ## 아직 동작하지 않거나 미완성인 명령
 

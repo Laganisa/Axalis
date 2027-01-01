@@ -147,6 +147,7 @@ typedef enum
 {
     TCP_CLOSED,
     TCP_LISTEN,
+    TCP_SYN_SENT,
     TCP_SYN_RCVD,
     TCP_ESTABLISHED,
     TCP_FIN_WAIT_1,
@@ -154,7 +155,8 @@ typedef enum
     TCP_CLOSE_WAIT,
     TCP_CLOSING,
     TCP_LAST_ACK,
-    TCP_TIME_WAIT
+    TCP_TIME_WAIT,
+
 } tcp_state_t;
 
 typedef struct __attribute__((packed))
@@ -198,7 +200,11 @@ int tcp_unlisten(uint16_t port);
 
 int tcp_close(netif_t *nif, tcb_t *tcb);
 int tcp_close_index(uint8_t idx);
-
+int tcp_send_index(uint8_t idx, const void *data, uint16_t len);
+int tcp_reset_index(uint8_t idx);
+const tcb_t *tcp_get_connection(uint8_t idx);
+/* Returns the allocated connection slot, or -1 on failure. */
+int tcp_connect(netif_t *nif, uint32_t dst_ip, uint16_t dst_port);
 void tcp_input(netif_t *nif, const ipv4_hdr_t *ip, const uint8_t *seg, uint16_t len);
 void tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
 void tcp_timer(uint64_t now);
