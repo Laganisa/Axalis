@@ -6,6 +6,12 @@
 
 #define PROC_STACK_RESERVE (16 * 1024ULL)
 
+#define CTRL_KIND_FILE 0
+#define CTRL_KIND_UDP 1
+#define CTRL_KIND_TCP 2
+#define CTRL_NET_INDEX_LISTENING 0xFE
+#define CTRL_NET_INDEX_NONE 0xFF
+
 typedef struct proc_regs_t
 {
     uint64_t reg_x[31]; // x0 ~ x30
@@ -28,6 +34,8 @@ typedef struct ctrl_t
 {
     uint32_t is_ctrl_alloc;
     uint8_t is_file; // 파일이 열려 있는지
+    uint8_t kind;
+    uint8_t net_index;
 
     uint32_t file_offset;
     union

@@ -151,6 +151,15 @@ static uint64_t write_call(
     void *buf = (void *)arg2;
     uint32_t len = (uint32_t)arg3;
 
+    if (current_proc == NULL ||
+        fd < 0 ||
+        fd >= MAX_CONTROL_NUM ||
+        current_proc->control[fd].is_ctrl_alloc == 0 ||
+        current_proc->control[fd].kind != CTRL_KIND_FILE)
+    {
+        return (uint64_t)-1;
+    }
+
     // 장치에 쓰기
     if (current_proc->control[fd].is_file == 0)
     {
@@ -194,8 +203,11 @@ static uint64_t read_call(
         return 0;
     }
 
-    if (buf == NULL || fd < 0 || fd >= MAX_CONTROL_NUM ||
-        current_proc->control[fd].is_ctrl_alloc == 0)
+    if (buf == NULL ||
+        fd < 0 ||
+        fd >= MAX_CONTROL_NUM ||
+        current_proc->control[fd].is_ctrl_alloc == 0 ||
+        current_proc->control[fd].kind != CTRL_KIND_FILE)
     {
 
         return (uint64_t)-1;
@@ -282,6 +294,7 @@ static uint64_t open_call(
     {
         if (current_proc->control[i].is_ctrl_alloc == 0)
         {
+            memset(&current_proc->control[i], 0, sizeof(current_proc->control[i]));
             current_proc->control[i].is_ctrl_alloc = 1;
             now_fd = i;
             break;
@@ -365,8 +378,31 @@ static uint64_t close_call(
     }
     else
     {
-        current_proc->control[fd].is_ctrl_alloc = 0;
-        current_proc->control[fd].use_dev = NULL;
+        if (current_proc->control[fd].is_ctrl_alloc == 0)
+        {
+            return (uint64_t)-1;
+        }
+
+        if (current_proc->control[fd].kind == CTRL_KIND_UDP ||
+            current_proc->control[fd].kind == CTRL_KIND_TCP)
+        {
+            if (sys_net_close(
+                    (uint64_t)fd,
+                    0,
+                    0,
+                    0,
+                    0) != 0)
+            {
+                return (uint64_t)-1;
+            }
+        }
+        else
+        {
+            memset(
+                &current_proc->control[fd],
+                0,
+                sizeof(current_proc->control[fd]));
+        }
     }
 
     return 1;
@@ -788,10 +824,10 @@ static uint64_t (*call_table[64])(
     [SYS_NET_CLOSE] = sys_net_close,
     [SYS_NET_SEND] = sys_net_send,
     [SYS_NET_RECE] = sys_net_rece,
-    [SYS_NET_STATE] = reserved_call,
-    [SYS_NET_ACCEPT] = reserved_call,
-    [SYS_NET_CONFIG] = reserved_call,
-    [SYS_RESERVED39] = reserved_call,
+    [SYS_NET_STATE] = sys_net_state,
+    [SYS_NET_ACCEPT] = sys_net_accept,
+    [SYS_NET_LISTEN] = sys_net_listen,
+    [SYS_NET_CONNECT] = sys_net_connect,
 
     /* Info */
     [SYS_RESERVED40] = reserved_call,

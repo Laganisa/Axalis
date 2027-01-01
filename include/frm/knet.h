@@ -133,6 +133,7 @@ void udp_input(
 
 #define TCP_MAX_CONN 4
 #define TCP_RTX_BUF_SIZE 1460
+#define TCP_SEND_BUSY -2
 
 enum tcp_flag
 {
@@ -190,6 +191,7 @@ typedef struct
     uint32_t rtx_seq;
     uint8_t rtx_flags;
     uint8_t rtx_count;
+    uint8_t syscall_owned;
     uint64_t rtx_tick;
 } tcb_t;
 
@@ -202,12 +204,22 @@ int tcp_close(netif_t *nif, tcb_t *tcb);
 int tcp_close_index(uint8_t idx);
 int tcp_send_index(uint8_t idx, const void *data, uint16_t len);
 int tcp_reset_index(uint8_t idx);
+int tcp_claim_index(uint8_t idx);
+int tcp_release_index(uint8_t idx);
 const tcb_t *tcp_get_connection(uint8_t idx);
 /* Returns the allocated connection slot, or -1 on failure. */
 int tcp_connect(netif_t *nif, uint32_t dst_ip, uint16_t dst_port);
 void tcp_input(netif_t *nif, const ipv4_hdr_t *ip, const uint8_t *seg, uint16_t len);
-void tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
+int tcp_send(netif_t *nif, tcb_t *tcb, uint8_t flags, const void *data, uint16_t len);
 void tcp_timer(uint64_t now);
+uint8_t net_syscall_tcp_new_connection(uint8_t index, uint16_t local_port);
+uint8_t net_syscall_tcp_receive(
+    uint8_t index,
+    const uint8_t *data,
+    uint16_t len,
+    uint8_t fin,
+    uint16_t *accepted_len);
+void net_syscall_tcp_error(uint8_t index);
 
 #pragma endregion
 

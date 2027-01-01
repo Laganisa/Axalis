@@ -123,10 +123,19 @@ pcb_t *pm_create(
     memset(new_proc->msgs.msgbox, 0, sizeof(new_proc->msgs.msgbox));
 
     // 프로세스 조종
+    for (uint8_t fd = 0; fd < MAX_CONTROL_NUM; fd++)
+    {
+        memset(&new_proc->control[fd], 0, sizeof(new_proc->control[fd]));
+        new_proc->control[fd].kind = CTRL_KIND_FILE;
+        new_proc->control[fd].net_index = CTRL_NET_INDEX_NONE;
+    }
+
     new_proc->control[0].is_ctrl_alloc = 1;      // uart로 정해짐
     new_proc->control[0].use_dev = &uart_device; // 정보를 0으로 수정
     new_proc->control[0].file_offset = 0;        // 파일 오프셋
     new_proc->control[0].is_file = 0;            // 파일을 열지 않음
+    new_proc->control[0].kind = CTRL_KIND_FILE;
+    new_proc->control[0].net_index = CTRL_NET_INDEX_NONE;
 
     // 프로세스에 들어갈 페이지 테이블
     // TODO: 프로세스당 페이지 테이블을 만들기

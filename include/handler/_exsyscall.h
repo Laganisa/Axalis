@@ -27,6 +27,30 @@ uint64_t sys_net_rece(
     uint64_t arg3,
     uint64_t arg4,
     uint64_t arg5);
+uint64_t sys_net_state(
+    uint64_t arg1,
+    uint64_t arg2,
+    uint64_t arg3,
+    uint64_t arg4,
+    uint64_t arg5);
+uint64_t sys_net_accept(
+    uint64_t arg1,
+    uint64_t arg2,
+    uint64_t arg3,
+    uint64_t arg4,
+    uint64_t arg5);
+uint64_t sys_net_listen(
+    uint64_t arg1,
+    uint64_t arg2,
+    uint64_t arg3,
+    uint64_t arg4,
+    uint64_t arg5);
+uint64_t sys_net_connect(
+    uint64_t arg1,
+    uint64_t arg2,
+    uint64_t arg3,
+    uint64_t arg4,
+    uint64_t arg5);
 
 void net_syscall_close_process(uint8_t pid);
 void net_syscall_udp_receive(

@@ -107,7 +107,11 @@ int ipv4_output(netif_t *nif,
         memcpy(buf + 20, payload, len);
     }
 
-    nm_cap(next_hop_mac, buf, (uint16_t)(len + 20), 0x0008);
+    if (!nm_cap(next_hop_mac, buf, (uint16_t)(len + 20), 0x0008))
+    {
+        return -1;
+    }
+
     return 0;
 }
 

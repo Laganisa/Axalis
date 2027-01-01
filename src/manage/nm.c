@@ -332,15 +332,16 @@ void nm_init(void)
 /*
     전송하는 함수
 */
-void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
+uint8_t nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
 {
     if (!nm_tx_submit(dst, data, len, type, NULL, NULL))
     {
         puts("TX submission failed\n");
-        return;
+        return FALSE;
     }
 
     puts("TX QUEUED\n");
+    return TRUE;
 }
 
 uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type)

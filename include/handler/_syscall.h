@@ -57,13 +57,22 @@
 #define SYS_NET_RECE 35
 #define SYS_NET_STATE 36
 #define SYS_NET_ACCEPT 37
-#define SYS_NET_CONFIG 38
-#define SYS_RESERVED39 39
+#define SYS_NET_LISTEN 38
+#define SYS_NET_CONNECT 39
 
 #define NET_L2 0
 #define NET_ICMP 1
 #define NET_UDP 2
 #define NET_TCP 3
+
+#define NET_RESULT_ERROR -1
+#define NET_RESULT_SUCCESS 0
+#define NET_RECEIVE_DATA 1
+#define NET_RECEIVE_EMPTY 0
+#define NET_ACCEPT_EMPTY 0
+#define NET_UDP_RECEIVE_BUFFER_SMALL -2
+#define NET_TCP_RECEIVE_CLOSED -3
+#define NET_TCP_SEND_BUSY -4
 
 // info system Call (40 ~ 47)
 

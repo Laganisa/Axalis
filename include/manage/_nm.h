@@ -73,7 +73,7 @@ typedef struct NMv1_connect
 } NMv1_connect;
 
 #define nm_connect (*(NMv1_connect *)NM_ADDR_START)
-void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type);
+uint8_t nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type);
 uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type);
 uint64_t nm_discap();
 uint8_t nm_init_device_mac(uint64_t net_base);
