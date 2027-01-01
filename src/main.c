@@ -85,7 +85,7 @@ void devo_main(void)
     puts("devo main\n");
 }
 
-#define B_MAIN_FLAG 6
+#define B_MAIN_FLAG 3
 
 uint8_t global_dsk_mut;
 

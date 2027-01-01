@@ -1,4 +1,5 @@
 #include "global/_io.h"
+#include "handler/_exsyscall.h"
 #include "handler/_sync.h"
 #include "manage/_mm.h"
 #include "global/_debug.h"
@@ -289,6 +290,7 @@ pcb_t *pm_delete_proc(PMv1_object *obj, pcb_t *proc)
         return NULL;
     }
 
+    net_syscall_close_process(proc->id);
     pm_remove_queued_proc(&obj->lowqueue, proc->id);
     pm_remove_queued_proc(&obj->highqueue, proc->id);
 

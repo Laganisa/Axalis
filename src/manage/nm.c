@@ -20,6 +20,14 @@ static unsigned char tx_queue_storage[VIRTIO_QUEUE_STORAGE]
 static uint8_t nm_mac_addr[6];
 static uint8_t nm_mac_is_set;
 
+#define NM_TX_BUFFER_COUNT 4
+#define NM_TX_WAIT_TIMEOUT 10000000U
+
+static packet_buf_t nm_tx_buffers[NM_TX_BUFFER_COUNT];
+static uint8_t nm_tx_busy[NM_TX_BUFFER_COUNT];
+static uint32_t nm_tx_generation[NM_TX_BUFFER_COUNT];
+static uint32_t nm_tx_completed_generation[NM_TX_BUFFER_COUNT];
+
 #define VIRTIO_NET_F_MAC 5
 
 static void nm_copy_bytes(uint8_t *dst, const uint8_t *src, uint32_t len)
@@ -28,6 +36,147 @@ static void nm_copy_bytes(uint8_t *dst, const uint8_t *src, uint32_t len)
     {
         dst[i] = src[i];
     }
+}
+
+static uint64_t nm_tx_irq_save(void)
+{
+    uint64_t daif;
+    __asm__ volatile(
+        "mrs %0, daif\n\t"
+        "msr daifset, #2"
+        : "=r"(daif)
+        :
+        : "memory");
+    return daif;
+}
+
+static void nm_tx_irq_restore(uint64_t daif)
+{
+    __asm__ volatile(
+        "msr daif, %0"
+        :
+        : "r"(daif)
+        : "memory");
+}
+
+static void nm_tx_reap_locked(void)
+{
+    if (tx_queue.size == 0)
+    {
+        return;
+    }
+
+    while (last_tx_used_idx != tx_queue.used->idx)
+    {
+        virtio_mb();
+        struct virtq_used_elem *elem =
+            &tx_queue.used->ring[last_tx_used_idx % tx_queue.size];
+
+        if (elem->id < NM_TX_BUFFER_COUNT)
+        {
+            uint16_t slot = (uint16_t)elem->id;
+            if (nm_tx_busy[slot])
+            {
+                nm_tx_completed_generation[slot] =
+                    nm_tx_generation[slot];
+                nm_tx_busy[slot] = FALSE;
+            }
+        }
+
+        last_tx_used_idx++;
+    }
+}
+
+static uint8_t nm_tx_submit(
+    uint8_t *dst,
+    const void *data,
+    uint16_t len,
+    uint16_t type,
+    uint16_t *slot_out,
+    uint32_t *generation_out)
+{
+    if (dst == NULL || data == NULL || len == 0 ||
+        len > sizeof(nm_tx_buffers[0].payload) ||
+        tx_queue.desc == NULL || tx_queue.avail == NULL ||
+        tx_queue.used == NULL || tx_queue.size == 0)
+    {
+        return FALSE;
+    }
+
+    uint16_t slot_count = tx_queue.size;
+    if (slot_count > NM_TX_BUFFER_COUNT)
+    {
+        slot_count = NM_TX_BUFFER_COUNT;
+    }
+
+    uint32_t timeout = NM_TX_WAIT_TIMEOUT;
+    while (timeout > 0)
+    {
+        timeout--;
+
+        uint64_t saved_daif = nm_tx_irq_save();
+        nm_tx_reap_locked();
+
+        uint16_t slot = 0;
+        while (slot < slot_count && nm_tx_busy[slot])
+        {
+            slot++;
+        }
+
+        if (slot < slot_count)
+        {
+            packet_buf_t *pkt = &nm_tx_buffers[slot];
+            nm_tx_busy[slot] = TRUE;
+            nm_tx_generation[slot]++;
+            if (nm_tx_generation[slot] == 0)
+            {
+                nm_tx_generation[slot]++;
+            }
+
+            memset(&pkt->vhdr, 0, sizeof(pkt->vhdr));
+            memcpy(pkt->eth.dst_mac, dst, sizeof(pkt->eth.dst_mac));
+            nm_copy_bytes(
+                pkt->eth.src_mac,
+                nm_mac_addr,
+                sizeof(nm_mac_addr));
+            pkt->eth.ethertype = type;
+            nm_copy_bytes(pkt->payload, data, len);
+
+            uint32_t packet_size =
+                sizeof(virtio_net_hdr_t) +
+                sizeof(eth_frame_t) +
+                len;
+
+            VIRTIO_QUEUE_SEL = 1;
+            tx_queue.desc[slot].addr = (uint64_t)(uintptr_t)pkt;
+            tx_queue.desc[slot].len = packet_size;
+            tx_queue.desc[slot].flags = 0;
+            tx_queue.desc[slot].next = 0;
+
+            uint16_t avail_idx = tx_queue.avail->idx;
+            tx_queue.avail->ring[avail_idx % tx_queue.size] = slot;
+            virtio_mb();
+            tx_queue.avail->idx = avail_idx + 1;
+            virtio_mb();
+            VIRTIO_QUEUE_NOTIFY = 1;
+
+            if (slot_out != NULL)
+            {
+                *slot_out = slot;
+            }
+            if (generation_out != NULL)
+            {
+                *generation_out = nm_tx_generation[slot];
+            }
+
+            nm_tx_irq_restore(saved_daif);
+            return TRUE;
+        }
+
+        nm_tx_irq_restore(saved_daif);
+    }
+
+    return FALSE;
 }
 
 uint8_t nm_init_device_mac(uint64_t net_base)
@@ -132,6 +281,15 @@ void nm_init(void)
     vq_setup(g_virtio_net_base, 0, rx_queue_storage, &rx_queue);
     vq_setup(g_virtio_net_base, 1, tx_queue_storage, &tx_queue);
 
+    memset(nm_tx_buffers, 0, sizeof(nm_tx_buffers));
+    memset(nm_tx_busy, 0, sizeof(nm_tx_busy));
+    memset(nm_tx_generation, 0, sizeof(nm_tx_generation));
+    memset(
+        nm_tx_completed_generation,
+        0,
+        sizeof(nm_tx_completed_generation));
+    last_tx_used_idx = 0;
+
     for (int i = 0; i < DST_CACHE_SIZE; i++)
     {
         nm_connect.is_dst[i] = 0;
@@ -176,50 +334,13 @@ void nm_init(void)
 */
 void nm_cap(uint8_t *dst, const void *data, uint16_t len, uint16_t type)
 {
-    // enter("nm_cap");
+    if (!nm_tx_submit(dst, data, len, type, NULL, NULL))
+    {
+        puts("TX submission failed\n");
+        return;
+    }
 
-    static packet_buf_t pkt;
-
-    // VirtIO Header 초기화
-    memset(&pkt.vhdr, 0, sizeof(pkt.vhdr));
-
-    // Destination MAC
-    memcpy(pkt.eth.dst_mac, dst, 6);
-
-    // Source MAC
-    nm_copy_bytes(pkt.eth.src_mac, nm_mac_addr, sizeof(nm_mac_addr));
-
-    // EtherType
-    pkt.eth.ethertype = type;
-
-    // Payload
-    nm_copy_bytes(pkt.payload, (const uint8_t *)data, len);
-
-    uint32_t packet_size =
-        sizeof(virtio_net_hdr_t) +
-        sizeof(eth_frame_t) +
-        len;
-
-    // TX Queue
-    VIRTIO_QUEUE_SEL = 1;
-
-    tx_queue.desc[0].addr = (uint64_t)&pkt;
-    tx_queue.desc[0].len = packet_size;
-    tx_queue.desc[0].flags = 0;
-    tx_queue.desc[0].next = 0;
-
-    tx_queue.avail->flags = 0;
-    tx_queue.avail->ring[tx_queue.avail->idx % VIRTIO_QUEUE_SIZE] = 0;
-
-    virtio_mb();
-
-    tx_queue.avail->idx++;
-
-    virtio_mb();
-
-    VIRTIO_QUEUE_NOTIFY = 1;
-
-    puts("TX COMPLETE\n");
+    puts("TX QUEUED\n");
 }
 
 uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type)
@@ -241,22 +362,35 @@ uint8_t nm_send(uint8_t id, const void *data, uint16_t len, uint16_t type)
         return FALSE;
     }
 
-    nm_cap(dst, data, len, type);
+    uint16_t slot;
+    uint32_t generation;
+    if (!nm_tx_submit(dst, data, len, type, &slot, &generation))
+    {
+        puts("TX submission failed\n");
+        return FALSE;
+    }
 
-    int timeout = 10000000;
+    uint32_t timeout = NM_TX_WAIT_TIMEOUT;
 
     puts("Waiting for TX completion...\n");
 
-    while (timeout--)
+    while (timeout > 0)
     {
-        if (tx_queue.used->idx != last_tx_used_idx)
+        timeout--;
+        uint64_t saved_daif = nm_tx_irq_save();
+        nm_tx_reap_locked();
+        uint8_t completed =
+            nm_tx_completed_generation[slot] == generation;
+        nm_tx_irq_restore(saved_daif);
+
+        if (completed)
         {
             puts("TX SUCCESS\n");
-            last_tx_used_idx++;
             return TRUE;
         }
     }
 
+    puts("TX completion timeout\n");
     return FALSE;
 }
 

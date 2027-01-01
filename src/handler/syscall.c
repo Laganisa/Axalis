@@ -3,10 +3,10 @@
 #include "global/_io.h"
 #include "handler/_sync.h"
 #include "handler/_syscall.h"
+#include "handler/_exsyscall.h"
 #include "manage/_pm.h"
 #include "manage/_dm.h"
 #include "global/_debug.h"
-#include "manage/_nm.h"
 #include "frm/ksh.h"
 
 #include "tools/_virtio.h"
@@ -345,7 +345,16 @@ static uint64_t close_call(
     uint64_t arg4,
     uint64_t arg5)
 {
+    if (current_proc == NULL || arg1 >= MAX_CONTROL_NUM)
+    {
+        return (uint64_t)-1;
+    }
+
     int fd = (int)arg1;
+    if (fd < 0 || fd >= MAX_CONTROL_NUM)
+    {
+        return (uint64_t)-1;
+    }
 
     if (fd == 0)
     {
@@ -570,69 +579,6 @@ static uint64_t ipc_rece_call(
 
 #pragma endregion
 
-#pragma region L2toL3
-
-static uint64_t l2_send_call(
-    uint64_t arg1,
-    uint64_t arg2,
-    uint64_t arg3,
-    uint64_t arg4,
-    uint64_t arg5)
-{
-    uint8_t *data = (uint8_t *)arg1;
-    uint8_t id = (uint8_t)arg2;
-    uint8_t len = (uint8_t)arg3;
-    uint16_t type = (uint16_t)arg4;
-
-    return nm_send(id, data, len, type) ? 0 : (uint64_t)-1;
-}
-
-// 나중에 프로토콜을 통한 소통으로 만들기
-/*
-    이 시스템 콜이 들어오면
-    1. 일단 관리자 구조체에서 온 신호가 있는지 확인한다.
-    2. 만약 없다면 이 프로세스를 재우고 나중에 인터럽트로 올때 자신을 깨우라고 한다.
-*/
-static uint64_t l2_rece_call(
-    uint64_t arg1,
-    uint64_t arg2,
-    uint64_t arg3,
-    uint64_t arg4,
-    uint64_t arg5)
-{
-    /*
-        일단 스캘레톤으로 만듬
-        아니 인자 왜 받는거임?
-        TODO: 검증이 필요
-    */
-    char *data = (char *)arg1;
-    uint8_t *dst = (uint8_t *)arg2;
-    uint16_t type = (uint16_t)arg3;
-
-    // 온 순서대로 리턴하기
-    enter("rece_L2_call");
-    uint8_t ret = nm_connect.nmqueue.pop(&(nm_connect.nmqueue));
-    return (uint64_t)(uintptr_t)nm_connect.payload_buf[ret];
-}
-
-static uint64_t l2_find_call(
-    uint64_t arg1,
-    uint64_t arg2,
-    uint64_t arg3,
-    uint64_t arg4,
-    uint64_t arg5)
-{
-    /*
-        ARP 요청 보네고 인덱스를 리턴하기
-    */
-    // TODO:
-    char *path = (char *)arg1;
-    int mode = (int)arg2;
-    uint32_t size = (uint32_t)arg3;
-}
-
-#pragma endregion
-
 #pragma region virtio_call
 
 static uint64_t disk_load_call(
@@ -835,13 +781,13 @@ static uint64_t (*call_table[64])(
     [SYS_RESERVED23] = reserved_call,
 
     /* Network */
-    [SYS_L2_SEND] = l2_send_call,
-    [SYS_L2_RECE] = l2_rece_call,
-    [SYS_L2_FIND] = l2_find_call,
-    [SYS_RESERVED35] = reserved_call,
-    [SYS_RESERVED36] = reserved_call,
-    [SYS_RESERVED37] = reserved_call,
-    [SYS_RESERVED38] = reserved_call,
+    [SYS_NET_OPEN] = sys_net_open,
+    [SYS_NET_CLOSE] = sys_net_close,
+    [SYS_NET_SEND] = sys_net_send,
+    [SYS_NET_RECE] = sys_net_rece,
+    [SYS_NET_STATE] = reserved_call,
+    [SYS_NET_ACCEPT] = reserved_call,
+    [SYS_NET_CONFIG] = reserved_call,
     [SYS_RESERVED39] = reserved_call,
 
     /* Info */

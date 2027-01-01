@@ -1,4 +1,5 @@
 #include "global/_io.h"
+#include "handler/_exsyscall.h"
 #include "handler/_sync.h"
 #include "manage/_mm.h"
 #include "global/_debug.h"
@@ -108,6 +109,7 @@ uint8_t pm_terminate(PMv1_object *obj, pcb_t *proc)
         return FALSE;
     }
 
+    net_syscall_close_process(id);
     proc->state = PROC_STOP;
     return TRUE;
 }

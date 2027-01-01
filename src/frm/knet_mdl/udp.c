@@ -3,6 +3,7 @@
 #include "_macro.h"
 #include "global/_io.h"
 #include "tools/_asm.h"
+#include "handler/_exsyscall.h"
 
 int udp_output(
     netif_t *nif,
@@ -65,6 +66,13 @@ void udp_input(
     {
         return;
     }
+
+    net_syscall_udp_receive(
+        src,
+        ntohs(hdr->src_port),
+        dst_port,
+        data + sizeof(udp_hdr_t),
+        (uint16_t)(udp_len - sizeof(udp_hdr_t)));
 
     const uint8_t *src_ip = (const uint8_t *)&src;
     puts("UDP RX ");

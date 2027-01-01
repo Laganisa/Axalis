@@ -51,14 +51,19 @@
 
 // Network System Call (32 ~ 39)
 
-#define SYS_L2_SEND 32
-#define SYS_L2_RECE 33
-#define SYS_L2_FIND 34
-#define SYS_RESERVED35 35
-#define SYS_RESERVED36 36
-#define SYS_RESERVED37 37
-#define SYS_RESERVED38 38
+#define SYS_NET_OPEN 32
+#define SYS_NET_CLOSE 33
+#define SYS_NET_SEND 34
+#define SYS_NET_RECE 35
+#define SYS_NET_STATE 36
+#define SYS_NET_ACCEPT 37
+#define SYS_NET_CONFIG 38
 #define SYS_RESERVED39 39
+
+#define NET_L2 0
+#define NET_ICMP 1
+#define NET_UDP 2
+#define NET_TCP 3
 
 // info system Call (40 ~ 47)
 
