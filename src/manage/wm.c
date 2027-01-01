@@ -13,6 +13,198 @@ extern pcb_t *get_current_proc_addr(void);
 uint32_t wm_console_line;
 uint32_t wm_console_xpixel;
 
+#define WM_INPUT_HISTORY_SIZE 3
+#define WM_INPUT_HISTORY_MAX 64
+#define WM_OUTPUT_CAPTURE_SIZE 2048
+
+static char wm_input_history[WM_INPUT_HISTORY_SIZE][WM_INPUT_HISTORY_MAX];
+static uint8_t wm_input_history_count;
+static uint8_t wm_input_history_next;
+
+static char wm_output_capture[WM_OUTPUT_CAPTURE_SIZE];
+static char wm_last_command_output[WM_OUTPUT_CAPTURE_SIZE];
+static uint16_t wm_output_capture_len;
+static uint16_t wm_last_command_output_len;
+static uint8_t wm_output_capture_active;
+static uint8_t wm_output_capture_discard;
+static uint8_t wm_output_capture_truncated;
+static uint8_t wm_last_command_output_valid;
+
+static void wm_input_history_record(const char *line)
+{
+    uint16_t len = 0;
+    while (len < WM_INPUT_HISTORY_MAX - 1 && line[len] != '\0')
+    {
+        ++len;
+    }
+
+    if (len == 0)
+    {
+        return;
+    }
+
+    char *slot = wm_input_history[wm_input_history_next];
+    for (uint16_t i = 0; i < len; ++i)
+    {
+        slot[i] = line[i];
+    }
+    slot[len] = '\0';
+
+    wm_input_history_next =
+        (uint8_t)((wm_input_history_next + 1) % WM_INPUT_HISTORY_SIZE);
+    if (wm_input_history_count < WM_INPUT_HISTORY_SIZE)
+    {
+        ++wm_input_history_count;
+    }
+}
+
+static const char *wm_input_history_get(uint8_t offset)
+{
+    uint8_t latest =
+        (uint8_t)((wm_input_history_next + WM_INPUT_HISTORY_SIZE - 1) %
+                  WM_INPUT_HISTORY_SIZE);
+    uint8_t index =
+        (uint8_t)((latest + WM_INPUT_HISTORY_SIZE - offset) %
+                  WM_INPUT_HISTORY_SIZE);
+    return wm_input_history[index];
+}
+
+static void wm_input_erase_char(void)
+{
+#if DEBUG_DISPLAY_FLAG == 1
+    wconsole_erase_char();
+#else
+    wputs("\b \b");
+#endif
+}
+
+static void wm_input_replace_line(
+    char *line,
+    int32_t *line_len,
+    int32_t max_len,
+    const char *replacement)
+{
+    while (*line_len > 0)
+    {
+        --(*line_len);
+        wm_input_erase_char();
+    }
+    line[0] = '\0';
+
+    while (*replacement != '\0' && *line_len < max_len - 1)
+    {
+        line[*line_len] = *replacement;
+        ++(*line_len);
+        ++replacement;
+    }
+    line[*line_len] = '\0';
+
+    if (*line_len > 0)
+    {
+        wputs(line);
+    }
+}
+
+static void wm_output_capture_append(const char *s)
+{
+    if (!wm_output_capture_active)
+    {
+        return;
+    }
+
+    while (*s != '\0')
+    {
+        if (wm_output_capture_len < WM_OUTPUT_CAPTURE_SIZE - 1)
+        {
+            wm_output_capture[wm_output_capture_len++] = *s;
+        }
+        else
+        {
+            wm_output_capture_truncated = TRUE;
+        }
+        ++s;
+    }
+    wm_output_capture[wm_output_capture_len] = '\0';
+}
+
+void wm_output_capture_begin(void)
+{
+    wm_output_capture_len = 0;
+    wm_output_capture[0] = '\0';
+    wm_output_capture_truncated = FALSE;
+    wm_output_capture_discard = FALSE;
+    wm_output_capture_active = TRUE;
+}
+
+void wm_output_capture_end(void)
+{
+    static const char truncated_message[] = "\n[output truncated]\n";
+
+    if (!wm_output_capture_active)
+    {
+        return;
+    }
+    wm_output_capture_active = FALSE;
+
+    if (wm_output_capture_discard)
+    {
+        wm_output_capture_discard = FALSE;
+        return;
+    }
+
+    if (wm_output_capture_truncated)
+    {
+        uint16_t marker_len = sizeof(truncated_message) - 1;
+        uint16_t max_output_len = WM_OUTPUT_CAPTURE_SIZE - 1 - marker_len;
+        if (wm_output_capture_len > max_output_len)
+        {
+            wm_output_capture_len = max_output_len;
+        }
+        for (uint16_t i = 0; i < marker_len; ++i)
+        {
+            wm_output_capture[wm_output_capture_len++] =
+                truncated_message[i];
+        }
+        wm_output_capture[wm_output_capture_len] = '\0';
+    }
+
+    for (uint16_t i = 0; i <= wm_output_capture_len; ++i)
+    {
+        wm_last_command_output[i] = wm_output_capture[i];
+    }
+    wm_last_command_output_len = wm_output_capture_len;
+    wm_last_command_output_valid = TRUE;
+}
+
+void wm_output_capture_replay(void)
+{
+    uint8_t capture_was_active = wm_output_capture_active;
+
+    if (capture_was_active)
+    {
+        wm_output_capture_active = FALSE;
+        wm_output_capture_discard = TRUE;
+    }
+
+    if (!wm_last_command_output_valid)
+    {
+        wputs("No previous command output\n");
+    }
+    else if (wm_last_command_output_len == 0)
+    {
+        wputs("(no output)\n");
+    }
+    else
+    {
+        wputs(wm_last_command_output);
+    }
+
+    if (capture_was_active)
+    {
+        wm_output_capture_active = TRUE;
+    }
+}
+
 static void wm_get_clip(
     uint32_t *x,
     uint32_t *y,
@@ -207,6 +399,8 @@ static uint16_t wm_puts_color(const char *s, uint32_t color)
         return 0;
     }
 
+    wm_output_capture_append(s);
+
     pcb_t *now_pcb = get_current_proc_addr();
 
     uint8_t wm_id = wm_slot->now_pcb_id;
@@ -385,7 +579,11 @@ int32_t wget(char *s, int32_t max_len)
     }
 
     int32_t i = 0;
-    while (i < max_len - 1)
+    int32_t history_offset = -1;
+    char history_draft[WM_INPUT_HISTORY_MAX];
+    uint8_t submitted = FALSE;
+
+    while (1)
     {
         int8_t c;
         int result = vhid_getchar(&c);
@@ -407,9 +605,51 @@ int32_t wget(char *s, int32_t max_len)
             continue;
         }
 
+        if (c == IO_KEY_UP)
+        {
+            if (wm_input_history_count != 0 &&
+                history_offset + 1 < wm_input_history_count)
+            {
+                if (history_offset < 0)
+                {
+                    uint16_t draft_len = 0;
+                    while (draft_len < sizeof(history_draft) - 1 &&
+                           draft_len < i)
+                    {
+                        history_draft[draft_len] = s[draft_len];
+                        ++draft_len;
+                    }
+                    history_draft[draft_len] = '\0';
+                }
+                ++history_offset;
+                wm_input_replace_line(
+                    s,
+                    &i,
+                    max_len,
+                    wm_input_history_get((uint8_t)history_offset));
+            }
+            continue;
+        }
+        if (c == IO_KEY_DOWN)
+        {
+            if (history_offset >= 0)
+            {
+                --history_offset;
+                wm_input_replace_line(
+                    s,
+                    &i,
+                    max_len,
+                    history_offset < 0
+                        ? history_draft
+                        : wm_input_history_get((uint8_t)history_offset));
+            }
+            continue;
+        }
+
         if (c == '\r' || c == '\n')
         {
             wputs("\n");
+            submitted = TRUE;
             break;
         }
         if (c == '\b' || c == 127)
@@ -417,19 +657,25 @@ int32_t wget(char *s, int32_t max_len)
             if (i > 0)
             {
                 --i;
-                wconsole_erase_char();
+                s[i] = '\0';
+                wm_input_erase_char();
             }
             continue;
         }
-        if (c >= 32 && c < 127)
+        if (c >= 32 && c < 127 && i < max_len - 1)
         {
             s[i++] = (char)c;
+            s[i] = '\0';
             char character[2] = {(char)c, '\0'};
             wputs(character);
         }
     }
 
     s[i] = '\0';
+    if (submitted)
+    {
+        wm_input_history_record(s);
+    }
     return i;
 }
 

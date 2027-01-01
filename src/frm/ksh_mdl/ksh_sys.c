@@ -187,6 +187,18 @@ uint8_t sys_split(char **args)
 
     fcb_t *now_fcb = NULL;
 
+    if (hash_check == SHELL_HIS_HASH)
+    {
+        if (args[1] != NULL)
+        {
+            kshputs_error("Syntax : sys his\n");
+            return ARGS_ERR;
+        }
+
+        wm_output_capture_replay();
+        return COMM_OK;
+    }
+
     switch (hash_check)
     {
     // cpu 종료
@@ -449,6 +461,7 @@ uint8_t sys_split(char **args)
               "sys l2 rx\n"
               "sys l2 tx {id} {type} {text}\n"
               "sys l2 info\n"
+              "sys his\n"
               "sys edt {name/path}\n"
               "sys cc {name/path}\n"
               "sys logo\n"

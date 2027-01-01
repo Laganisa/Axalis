@@ -55,6 +55,9 @@ uint16_t whex(uint64_t value);
 uint16_t wputs_color(const char *s, uint32_t color);
 int32_t wget(char *s, int32_t max_len);
 void wconsole_erase_char(void);
+void wm_output_capture_begin(void);
+void wm_output_capture_end(void);
+void wm_output_capture_replay(void);
 void wm_switch(void);
 
 extern uint32_t wm_console_line;

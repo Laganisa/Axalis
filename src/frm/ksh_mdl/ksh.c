@@ -518,6 +518,15 @@ void kshell(void)
         }
 
         // 입력을 정규화 및 적용
+        uint8_t capture_output = prompt[0] != '\0';
+        if (capture_output)
+        {
+            wm_output_capture_begin();
+        }
         ksplit(prompt);
+        if (capture_output)
+        {
+            wm_output_capture_end();
+        }
     }
 }

@@ -101,6 +101,16 @@ int tcp_listen(uint16_t port)
     return port_open(&nm_connect, port, 1);
 }
 
+int tcp_unlisten(uint16_t port)
+{
+    if (port == 0)
+    {
+        return -1;
+    }
+
+    return port_close(&nm_connect, port, 1);
+}
+
 static void tcp_send_reliable(
     netif_t *nif,
     tcb_t *tcb,
@@ -187,6 +197,111 @@ static void tcp_established(
     tcb->snd_nxt += used;
 }
 
+int tcp_close(netif_t *nif, tcb_t *tcb)
+{
+
+    if (nif == NULL || tcb == NULL)
+    {
+        return -1;
+    }
+
+    if (tcb->state != TCP_ESTABLISHED)
+    {
+        return -1;
+    }
+
+    if (tcb->snd_una != tcb->snd_nxt)
+    {
+        return -1;
+    }
+
+    tcp_send_reliable(nif, tcb, TCP_FIN | TCP_ACK, NULL, 0);
+    tcb->snd_nxt += 1;
+
+    tcb->state = TCP_FIN_WAIT_1;
+    return 0;
+}
+
+static void tcp_closing_input(
+    netif_t *nif,
+    tcb_t *tcb,
+    uint32_t seq,
+    uint32_t ack,
+    uint8_t flags,
+    const uint8_t *data,
+    uint16_t data_len)
+{
+    (void)data;
+
+    if (flags & TCP_RST)
+    {
+        tcb->state = TCP_CLOSED;
+        return;
+    }
+
+    if ((flags & TCP_ACK) &&
+        ack == tcb->snd_nxt)
+    {
+        tcb->snd_una = ack;
+
+        if (tcb->state == TCP_FIN_WAIT_1)
+        {
+            tcb->state = TCP_FIN_WAIT_2;
+        }
+        else if (tcb->state == TCP_CLOSING)
+        {
+            tcb->state = TCP_TIME_WAIT;
+            tcb->rtx_tick = system_tick;
+        }
+    }
+
+    if ((tcb->state == TCP_FIN_WAIT_1 ||
+         tcb->state == TCP_FIN_WAIT_2) &&
+        data_len > 0 &&
+        seq == tcb->rcv_nxt)
+    {
+        tcb->rcv_nxt += data_len;
+        tcp_send(nif, tcb, TCP_ACK, NULL, 0);
+    }
+
+    if ((flags & TCP_FIN) &&
+        seq + data_len == tcb->rcv_nxt)
+    {
+        tcb->rcv_nxt += 1;
+        tcp_send(nif, tcb, TCP_ACK, NULL, 0);
+
+        if (tcb->state == TCP_FIN_WAIT_1)
+        {
+            tcb->state = TCP_CLOSING;
+        }
+        else if (tcb->state == TCP_FIN_WAIT_2)
+        {
+            tcb->state = TCP_TIME_WAIT;
+            tcb->rtx_tick = system_tick;
+        }
+    }
+    else if (tcb->state == TCP_TIME_WAIT &&
+             (flags & TCP_FIN) &&
+             seq + data_len + 1 == tcb->rcv_nxt)
+    {
+        tcp_send(nif, tcb, TCP_ACK, NULL, 0);
+        tcb->rtx_tick = system_tick;
+    }
+}
+
+int tcp_close_index(uint8_t idx)
+{
+
+    if (idx >= TCP_MAX_CONN)
+    {
+        return -1;
+    }
+
+    tcb_t *tcb = &tcp_conns[idx];
+
+    return tcp_close(tcb->rtx_nif, tcb);
+}
+
 static void tcp_last_ack(
     tcb_t *tcb,
     uint32_t ack,
@@ -269,6 +384,15 @@ void tcp_timer(uint64_t now)
     for (uint8_t i = 0; i < TCP_MAX_CONN; i++)
     {
         tcb_t *tcb = &tcp_conns[i];
+
+        if (tcb->state == TCP_TIME_WAIT)
+        {
+            if (now - tcb->rtx_tick >= 10)
+            {
+                tcb->state = TCP_CLOSED;
+            }
+        }
+
         if (tcb->state == TCP_CLOSED)
         {
             continue;
@@ -343,20 +467,12 @@ void tcp_input(
 
     uint16_t dst_port = ntohs(hdr->dst_port);
 
-    if (!port_is_open(&nm_connect, dst_port, 1)) // 반환값 의미 확인
-    {
-        if (!(flags & TCP_RST))
-        {
-            tcp_send_rst(nif, ip->src_ip, src_port, dst_port,
-                         seq, ack, flags, len - header_len);
-        }
-        return;
-    }
-
     tcb_t *tcb = tcp_find(ip->src_ip, src_port, dst_port);
+
     if (tcb == NULL)
     {
-        if (flags == TCP_SYN)
+        if (flags == TCP_SYN &&
+            port_is_open(&nm_connect, dst_port, 1))
         {
             tcb = tcp_alloc();
             if (tcb != NULL)
@@ -433,6 +549,16 @@ void tcp_input(
     case TCP_LAST_ACK:
         tcp_last_ack(tcb, ack, flags);
         break;
+
+    case TCP_FIN_WAIT_1:
+    case TCP_FIN_WAIT_2:
+    case TCP_CLOSING:
+    case TCP_TIME_WAIT:
+        tcp_closing_input(
+            nif, tcb, seq, ack, flags,
+            seg + header_len, len - header_len);
+        break;
+
     default:
         break;
     }

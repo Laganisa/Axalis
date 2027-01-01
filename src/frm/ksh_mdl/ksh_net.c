@@ -78,6 +78,33 @@ static uint8_t net_parse_port(const char *text, uint16_t *port)
     return TRUE;
 }
 
+static uint8_t net_parse_tcp_index(const char *text, uint8_t *index)
+{
+    if (text == NULL || index == NULL || *text == '\0')
+    {
+        return FALSE;
+    }
+
+    uint32_t value = 0;
+    while (*text >= '0' && *text <= '9')
+    {
+        value = value * 10 + (uint32_t)(*text - '0');
+        if (value >= TCP_MAX_CONN)
+        {
+            return FALSE;
+        }
+        ++text;
+    }
+
+    if (*text != '\0')
+    {
+        return FALSE;
+    }
+
+    *index = (uint8_t)value;
+    return TRUE;
+}
+
 static void net_print_mac(const uint8_t mac[6])
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -222,7 +249,7 @@ uint8_t net_split(char **args)
 {
     if (args == NULL || args[0] == NULL)
     {
-        kshputs_error("Syntax : net {arp|ip|udp|help}\n");
+        kshputs_error("Syntax : net {arp|ip|udp|tcp|help}\n");
         return ARGS_ERR;
     }
 
@@ -416,33 +443,97 @@ uint8_t net_split(char **args)
         }
 
     case SHELL_TCP_HASH:
-        if (args[1] == NULL ||
-            fnv1a_hash_64(args[1]) != SHELL_LSN_HASH ||
-            args[2] == NULL ||
-            args[3] != NULL)
+        if (args[1] == NULL)
         {
-            kshputs_error("Syntax : net tcp listen {port}\n");
+            kshputs_error("Syntax : net tcp {listen|ulsn|close} {port|idx}\n");
             return ARGS_ERR;
         }
-
+        switch (fnv1a_hash_64(args[1]))
         {
-            uint16_t port;
-            if (!net_parse_port(args[2], &port))
+        case SHELL_LSN_HASH:
+            if (args[1] == NULL ||
+                args[2] == NULL ||
+                args[3] != NULL)
             {
-                kshputs_error("Syntax : net tcp lsn {port}\n");
+                kshputs_error("Syntax : net tcp listen {port}\n");
                 return ARGS_ERR;
             }
 
-            if (tcp_listen(port) == 0)
             {
-                wputs("TCP listening on port ");
-                fput_uint(port);
-                wputs("\n");
-                return COMM_OK;
+                uint16_t port;
+                if (!net_parse_port(args[2], &port))
+                {
+                    kshputs_error("Syntax : net tcp lsn {port}\n");
+                    return ARGS_ERR;
+                }
+
+                if (tcp_listen(port) == 0)
+                {
+                    wputs("TCP listening on port ");
+                    fput_uint(port);
+                    wputs("\n");
+                    return COMM_OK;
+                }
+
+                kshputs_error("TCP listen failed\n");
+                return COMM_ERR;
+            }
+        case SHELL_ULSN_HASH:
+            if (args[1] == NULL ||
+                args[2] == NULL ||
+                args[3] != NULL)
+            {
+                kshputs_error("Syntax : net tcp ulsn {port}\n");
+                return ARGS_ERR;
             }
 
-            kshputs_error("TCP listen failed\n");
-            return COMM_ERR;
+            {
+                uint16_t port;
+                if (!net_parse_port(args[2], &port))
+                {
+                    kshputs_error("Syntax : net tcp ulsn {port}\n");
+                    return ARGS_ERR;
+                }
+
+                if (tcp_unlisten(port) == 0)
+                {
+                    wputs("TCP unlisten on port ");
+                    fput_uint(port);
+                    wputs("\n");
+                    return COMM_OK;
+                }
+
+                kshputs_error("TCP unlisten failed\n");
+                return COMM_ERR;
+            }
+
+        case SHELL_CLS_HASH:
+        {
+            uint8_t idx;
+            if (args[2] == NULL || args[3] != NULL)
+            {
+                kshputs_error("Syntax : net tcp close {idx}\n");
+                return ARGS_ERR;
+            }
+            if (!net_parse_tcp_index(args[2], &idx))
+            {
+                kshputs_error("TCP connection index is out of range\n");
+                return ARGS_ERR;
+            }
+            if (tcp_close_index(idx) != 0)
+            {
+                kshputs_error("TCP close failed\n");
+                return COMM_ERR;
+            }
+
+            wputs("TCP connection ");
+            fput_uint(idx);
+            wputs(" closing\n");
+            return COMM_OK;
+        }
+
+        default:
+            break;
         }
 
     case SHELL_HELP_HASH:
@@ -451,10 +542,16 @@ uint8_t net_split(char **args)
             kshputs_error("Syntax : net help\n");
             return ARGS_ERR;
         }
+        wputs("net arp {set|req} ...\n"
+              "net ip ping {ip}\n"
+              "net udp {tx|open|close} ...\n"
+              "net tcp lsn {port}\n"
+              "net tcp ulsn {port}\n"
+              "net tcp close {idx}\n");
         return COMM_OK;
 
     default:
-        kshputs_error("Syntax : net {arp|ip|udp|help}\n");
+        kshputs_error("Syntax : net {arp|ip|udp|tcp|help}\n");
         return COMM_ERR;
     }
 }
