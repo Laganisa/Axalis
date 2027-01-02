@@ -108,6 +108,15 @@ help
 
 ## 네트워크
 
+`net rut add {ip}/{bits} {gateway}`
+> IPv4 경로를 추가합니다. prefix 길이는 0~32이며 gateway를 `0` 또는 `0.0.0.0`으로 지정하면 직접 연결 경로가 됩니다.
+
+`net rut del {ip}/{bits}`
+> 해당 네트워크 경로를 삭제합니다.
+
+`net rut list`
+> 등록된 정적 경로를 표시합니다.
+
 `net tcp cnct {ip} {port}`
 > 원격 IPv4 주소와 포트로 연결을 시작하고, 할당된 슬롯 번호를 출력합니다.
 

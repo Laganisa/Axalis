@@ -4,6 +4,24 @@
 #include "_types.h"
 #include "manage/_nm.h"
 
+#pragma region route
+
+typedef struct route_t
+{
+    uint32_t dest;
+    uint32_t mask;
+    uint32_t gateway;
+    uint32_t used;
+} route_t;
+
+int route_add(uint32_t dest, uint32_t mask, uint32_t gateway);
+
+int route_del(uint32_t dest, uint32_t mask);
+int route_lookup(uint32_t dst_ip, uint32_t *next_hop);
+int route_get(uint32_t index, route_t *route);
+
+#pragma endregion
+
 #pragma region arp
 
 // arp 구조체

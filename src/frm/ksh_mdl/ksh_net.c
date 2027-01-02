@@ -51,6 +51,60 @@ static uint8_t net_parse_ipv4(const char *text, uint8_t ip[4])
     return TRUE;
 }
 
+static uint8_t net_parse_ipv4_prefix(
+    const char *text,
+    uint8_t ip[4],
+    uint8_t *bits)
+{
+    char ip_text[16];
+    size_t ip_len = 0;
+    uint32_t prefix = 0;
+
+    if (text == NULL || ip == NULL || bits == NULL)
+    {
+        return FALSE;
+    }
+
+    while (text[ip_len] != '\0' && text[ip_len] != '/')
+    {
+        if (ip_len >= sizeof(ip_text) - 1)
+        {
+            return FALSE;
+        }
+        ip_text[ip_len] = text[ip_len];
+        ip_len++;
+    }
+
+    if (ip_len == 0 || text[ip_len] != '/')
+    {
+        return FALSE;
+    }
+    ip_text[ip_len] = '\0';
+
+    text += ip_len + 1;
+    if (*text == '\0')
+    {
+        return FALSE;
+    }
+    while (*text >= '0' && *text <= '9')
+    {
+        prefix = prefix * 10 + (uint32_t)(*text - '0');
+        if (prefix > 32)
+        {
+            return FALSE;
+        }
+        text++;
+    }
+
+    if (*text != '\0' || !net_parse_ipv4(ip_text, ip))
+    {
+        return FALSE;
+    }
+
+    *bits = (uint8_t)prefix;
+    return TRUE;
+}
+
 static uint8_t net_parse_port(const char *text, uint16_t *port)
 {
     if (text == NULL || port == NULL || *text == '\0')
@@ -151,6 +205,65 @@ static void net_print_ipv4(uint32_t ip)
             wputs(".");
         }
         fput_uint(bytes[i]);
+    }
+}
+
+static uint8_t net_route_prefix_bits(uint32_t mask)
+{
+    uint8_t bits = 0;
+    while (mask != 0)
+    {
+        mask &= mask - 1;
+        bits++;
+    }
+    return bits;
+}
+
+static uint32_t net_ipv4_prefix_mask(uint8_t bits)
+{
+    if (bits == 0)
+    {
+        return 0;
+    }
+    if (bits == 32)
+    {
+        return 0xFFFFFFFFu;
+    }
+    return ((uint32_t)1 << bits) - 1;
+}
+
+static void net_route_print_list(void)
+{
+    route_t route;
+    uint8_t count = 0;
+
+    wputs("destination/prefix gateway\n");
+    for (uint32_t index = 0; index < ROUTE_MAX; index++)
+    {
+        if (route_get(index, &route) != 0)
+        {
+            continue;
+        }
+
+        net_print_ipv4(route.dest);
+        wputs("/");
+        fput_uint(net_route_prefix_bits(route.mask));
+        wputs(" ");
+        if (route.gateway == 0)
+        {
+            wputs("direct");
+        }
+        else
+        {
+            net_print_ipv4(route.gateway);
+        }
+        wputs("\n");
+        count++;
+    }
+
+    if (count == 0)
+    {
+        wputs("(no routes)\n");
     }
 }
 
@@ -333,6 +446,94 @@ uint8_t net_split(char **args)
 
     switch (fnv1a_hash_64(args[0]))
     {
+    case SHELL_RUT_HASH:
+        if (args[1] == NULL)
+        {
+            kshputs_error("Syntax : net rut {add|del|list} ...\n");
+            return ARGS_ERR;
+        }
+
+        switch (fnv1a_hash_64(args[1]))
+        {
+        case SHELL_ADD_HASH:
+        {
+            uint8_t dest_bytes[4];
+            uint8_t bits;
+            uint32_t gateway;
+            if (args[2] == NULL ||
+                args[3] == NULL ||
+                args[4] != NULL ||
+                !net_parse_ipv4_prefix(args[2], dest_bytes, &bits))
+            {
+                kshputs_error("Syntax : net rut add {ip}/{bits} {gateway}\n");
+                return ARGS_ERR;
+            }
+
+            if (strcmp((const int8_t *)args[3], (const int8_t *)"0") == 0)
+            {
+                gateway = 0;
+            }
+            else
+            {
+                uint8_t gateway_bytes[4];
+                if (!net_parse_ipv4(args[3], gateway_bytes))
+                {
+                    kshputs_error("Syntax : net rut add {ip}/{bits} {gateway}\n");
+                    return ARGS_ERR;
+                }
+                gateway = net_ipv4_to_u32(gateway_bytes);
+            }
+
+            uint32_t mask = net_ipv4_prefix_mask(bits);
+            uint32_t dest = net_ipv4_to_u32(dest_bytes) & mask;
+            if (route_add(dest, mask, gateway) != 0)
+            {
+                kshputs_error("Route could not be added\n");
+                return COMM_ERR;
+            }
+
+            wputs("Route added\n");
+            return COMM_OK;
+        }
+
+        case SHELL_DEL_HASH:
+        {
+            uint8_t dest_bytes[4];
+            uint8_t bits;
+            if (args[2] == NULL ||
+                args[3] != NULL ||
+                !net_parse_ipv4_prefix(args[2], dest_bytes, &bits))
+            {
+                kshputs_error("Syntax : net rut del {ip}/{bits}\n");
+                return ARGS_ERR;
+            }
+
+            uint32_t mask = net_ipv4_prefix_mask(bits);
+            uint32_t dest = net_ipv4_to_u32(dest_bytes) & mask;
+            if (route_del(dest, mask) != 0)
+            {
+                kshputs_error("Route not found\n");
+                return COMM_ERR;
+            }
+
+            wputs("Route deleted\n");
+            return COMM_OK;
+        }
+
+        case SHELL_LIST_HASH:
+            if (args[2] != NULL)
+            {
+                kshputs_error("Syntax : net rut list\n");
+                return ARGS_ERR;
+            }
+            net_route_print_list();
+            return COMM_OK;
+
+        default:
+            kshputs_error("Syntax : net rut {add|del|list} ...\n");
+            return ARGS_ERR;
+        }
+
     case SHELL_ARP_HASH:
         if (args[1] == NULL)
         {
@@ -740,6 +941,7 @@ uint8_t net_split(char **args)
             return ARGS_ERR;
         }
         wputs("net arp {set|req} ...\n"
+              "net rut {add|del|list} ...\n"
               "net ip ping {ip}\n"
               "net udp {tx|open|close} ...\n"
               "net tcp cnct {ip} {port}\n"

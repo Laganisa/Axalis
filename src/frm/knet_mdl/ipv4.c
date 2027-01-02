@@ -47,6 +47,12 @@ uint32_t ipv4_next_hop(const netif_t *nif, uint32_t dst)
         return 0;
     }
 
+    uint32_t next_hop;
+    if (route_lookup(dst, &next_hop) == 0)
+    {
+        return next_hop;
+    }
+
     if ((dst & nif->netmask) == (nif->ip_addr & nif->netmask))
     {
         return dst;
